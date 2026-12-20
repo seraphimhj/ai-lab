@@ -54,6 +54,7 @@ MUVERA 的核心洞察是：**如果能把一组向量 $Q$ 和一组向量 $P$ �
 - [[dense-passage-retrieval|Dense Passage Retrieval]]：单向量稠密检索基线，MUVERA 让多向量检索得以复用其成熟 ANN 基础设施。
 - [[cross-encoder-reranking|Cross-Encoder 重排]]：更重的在线交互精排方案，MUVERA+Chamfer 在许多场景可作为其更快的替代或前置层。
 - [[text-embedding|Text Embedding]]：多向量与 FDE 编码所依赖的底层语义表示空间。
+- [[ann-vector-search|ANN 向量检索]]：FDE 的目的就是让多向量检索复用 FAISS / ScaNN / HNSW 这些标准 MIPS 引擎。
 
 ## 关联伴读笔记
 

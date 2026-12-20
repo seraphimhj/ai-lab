@@ -2,7 +2,7 @@
 
 > Content catalog. Every wiki page listed under its type with a one-line summary.
 > Read this first to find relevant pages for any query.
-> Last updated: 2026-12-20 | Total pages: 105 (34 entities + 64 concepts + 7 comparisons)
+> Last updated: 2026-12-20 | Total pages: 108 (34 entities + 67 concepts + 7 comparisons)
 
 ## Entities
 
@@ -81,6 +81,9 @@
 - [[instruction-tuning]] — 指令微调，从 Self-Instruct 到大规模多任务
 - [[lora]] — LoRA 低秩适配，参数高效微调范式
 
+### 视觉与架构基础
+- [[convolutional-neural-network]] — CNN 三件归纳偏置（局部性/平移等变/层次性），AlexNet → ResNet → ViT 的先验让渡线
+
 ### 推理与提示
 - [[chain-of-thought]] — CoT 思维链提示，显著提升 LLM 逻辑推理
 - [[tree-of-thoughts]] — 树状思维搜索，增强复杂问题求解
@@ -112,6 +115,8 @@
 - [[hybrid-retrieval-rrf]] — 混合检索与 RRF 分数融合，化解 BM25 与 Dense 量纲冲突
 - [[cross-encoder-reranking]] — Cross-Encoder 精排与 Recall@K 召回上限、两阶段蒸馏闭环
 - [[hard-negatives-mining]] — 难负例挖掘与假负例冲突，塑造检索表示空间边界
+- [[ann-vector-search]] — ANN 近似最近邻检索（MIPS / FAISS / HNSW / PQ），稠密召回的基础设施与召回损失
+- [[residual-quantization-semantic-id]] — 残差量化（RQ-VAE）与 Semantic ID，生成式检索把"查找"换成"逐码生成"
 - [[self-rag]] — Self-RAG 自主判断检索需求，按需 RAG
 - [[graph-rag]] — GraphRAG 知识图谱增强 RAG，支持全局问题回答
 

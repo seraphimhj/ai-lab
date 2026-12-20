@@ -1,7 +1,7 @@
 ---
 title: CLIP
 created: 2026-05-10
-updated: 2026-05-14
+updated: 2026-12-20
 type: entity
 tags: [model, architecture, cv, multimodal]
 sources: [raw/papers/2103.00020-Learning-Transferable-Visual-Models-From-Natural-Language-Su.html]
@@ -78,3 +78,12 @@ CLIP 对多模态 AI 产生了深远影响：
 - CLIP 的嵌入空间被广泛用于图像检索和相似性搜索
 - 与 [[transformer-architecture]] 中的 ViT 结合成为视觉编码标配
 - 论文的 WIT 数据集构建方法影响了后续大规模多模态数据策略
+
+## 相关概念
+
+- [[convolutional-neural-network]] — CLIP 图像编码器的 ResNet 版本属于 CNN，ViT 版本代表去掉卷积先验的一侧
+- [[infonce-contrastive-learning]] — CLIP 的对称交叉熵本质是 InfoNCE
+
+## 关联论文精读
+
+- [[20260519T193001--paper-vit__paper]] — ViT：CLIP 视觉编码器的 Transformer 版本

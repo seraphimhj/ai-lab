@@ -129,6 +129,8 @@ DPR 是 [[retrieval-augmented-generation]] 的核心检索组件，被广泛应�
 - [[hard-negatives-mining]] — 挖掘高困惑度难负样本以锐化向量判别边界的关键技术
 - [[hybrid-retrieval-rrf]] — 将稠密召回与稀疏召回融合以弥补实体 mismatch 的方案
 - [[cross-encoder-reranking]] — 接在 DPR 粗召回之后补足细粒度交互的精排阶段
+- [[ann-vector-search]] — 文档向量离线建 ANN 索引（FAISS / HNSW），是双编码器能秒级全库召回的前提
+- [[residual-quantization-semantic-id]] — 生成式检索（TIGER）用 Semantic ID 自回归生成目标 ID，试图替代双塔 + ANN
 
 ## 伴读回流
 
