@@ -314,3 +314,10 @@
 - Updated (互链 + 关联伴读笔记): benchmark-evaluation, colbert-retrieval, context-engineering, dense-passage-retrieval, dpo, llm-inference-serving, react-agent, retrieval-augmented-generation, rlhf, scaling-laws, sparse-retrieval, text-embedding, bert, claude-code, deepseek, google-deepmind
 - notes/: 40 篇 `2026-07-13`~`2026-08-21` 伴读笔记中，专业术语首次出现处链到对应概念/实体页，并把脉络行里的日期引用链到对应笔记；不改正文文字，不在代码块/行内代码/表格里加链
 - index.md 同步登记 28 个新页（Total 76→105）
+
+## [2026-12-20] create | 论文精读笔记术语 wiki 化：补建 3 个概念页 + 8 篇论文精读笔记加术语链
+- Created concepts (3): residual-quantization-semantic-id（RQ-VAE / Semantic ID / 生成式检索）, ann-vector-search（ANN / MIPS / FAISS / HNSW / PQ）, convolutional-neural-network（CNN 归纳偏置，AlexNet → ResNet → ViT）
+- Updated (互链 + 回链论文精读笔记): transformer-architecture, bert, clip, muvera-fde, colbert-retrieval, dense-passage-retrieval
+- notes/: 8 篇 `202605*--paper-*__paper.md` 中，术语首次出现处链到对应概念/实体页，论文名（AlexNet / ResNet / ViT / RQ-VAE / TIGER / Attention Is All You Need）链到对应精读笔记；不链 Agent、benchmark、embedding 等高频泛词；不改正文文字，不在代码块/行内代码/表格/frontmatter 里加链
+- notes/: bert、rqvae、tiger、muvera 4 篇的 Org 风格 `*` 标题转为 Markdown `##`/`###`
+- index.md 登记 3 个新页（Total 105→108）

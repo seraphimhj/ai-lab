@@ -160,8 +160,10 @@ Self-RAG/CRAG    retriever 漏掉证据      看设计：ISSUP 只在召回集�
 - [[colbert]] — 基于 BERT 与 MaxSim 的延迟交互多向量检索模型本体
 - [[muvera-fde]] — 用固定维编码将多向量 MaxSim 编译回单向量 MIPS 索引的代理召回算法
 - [[cross-encoder-reranking]] — 位于 ColBERT 之后的更晚交互精排层，精度更高但无法全库预计算
+- [[ann-vector-search]] — MaxSim 是非线性聚合，无法直接进 MIPS 索引；原生 ColBERT 需 PLAID 等定制索引
 
 ## 伴读来源
 
 - [[2026-07-24-late-interaction-muvera]] — 「交互推迟到哪一步」这根轴、MUVERA/FDE 的保相似度编译、与延迟物化的同构
 - [[2026-07-23-speculative-decoding-latency]] — retrieve-then-rerank × 投机解码同为 propose-verify 骨架，分界在核验器「能否回到源头」（漏检封顶速度还是封顶召回）
+- [[20260528T003300--paper-muvera__paper]] — MUVERA 论文精读：Chamfer → FDE 单次内积、两阶段部署账本

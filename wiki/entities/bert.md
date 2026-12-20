@@ -53,3 +53,7 @@ BERT 开启了 "预训练 + 微调" 的 NLP 范式，深刻影响了后续所有
 - [[splade]] — 复用 BERT 的 MLM head 将文本映射为词表稀疏权重的学习型稀疏检索模型
 - [[colbert]] — 基于 BERT 编码 token 级向量并做 MaxSim 延迟交互的检索架构
 - [[cross-encoder-reranking]] — 以 BERT 联合编码 query-doc 对实现全交互精排的代表范式
+
+## 关联论文精读
+
+- [[20260519T221342--paper-bert__paper]] — BERT 原论文精读：MLM 完形填空、NSP、[CLS]/[SEP] 统一输入格式

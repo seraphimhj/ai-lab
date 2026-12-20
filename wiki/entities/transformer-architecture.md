@@ -1,7 +1,7 @@
 ---
 title: Transformer 架构
 created: 2026-05-10
-updated: 2026-05-10
+updated: 2026-12-20
 type: entity
 tags: [model, architecture, deeplearning, nlp]
 sources: [raw/papers/1706.03762-Attention Is All You Need.html]
@@ -53,3 +53,15 @@ $$\text{Attention}(Q, K, V) = \text{softmax}\left(\frac{QK^T}{\sqrt{d_k}}\right)
 ## 训练效率
 
 Transformer 的并行化能力远超 RNN：由于 Self-Attention 可以并行计算所有位置的注意力权重，训练时间从 RNN 的数周缩短到数天。原论文在 8 块 GPU 上仅需 3.5 天完成 WMT 英德翻译训练。
+
+## 相关概念
+
+- [[convolutional-neural-network]] — Transformer 之前的视觉主干；ViT 用注意力替代卷积，核心差异是归纳偏置强弱
+- [[bert]] — 纯 Encoder 结构的双向预训练代表
+- [[flash-attention]] — 自注意力 O(n²) 计算的 IO-aware 加速
+
+## 关联论文精读
+
+- [[20260516T224938--paper-attention-is-all-you-need__paper]] — Attention Is All You Need：QKV、多头分工、位置编码
+- [[20260519T193001--paper-vit__paper]] — ViT：把 Transformer 搬到视觉，数据足够时先验可舍
+- [[20260519T221342--paper-bert__paper]] — BERT：双向 Encoder + MLM 预训练
