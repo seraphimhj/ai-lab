@@ -1,249 +1,121 @@
-# 伴读：SPLADE——把“查询扩展”学进 30K 维词表
+# SPLADE：把“查询扩展”学进 30K 维词表
 
-> 本次命中：**RAG / 检索 / Embedding 主线**；直接回应你对 SPLADE 的请求，并递进前天的 InfoNCE/dense 讨论：dense 与 sparse 的关键分界，不是“有没有语义”，而是**语义最后被放进什么坐标系、交给什么索引检索**。
+> 脉络：RAG / 检索 / Embedding 主线，承接 2026-07-13 的 InfoNCE 讨论；回答 dense 与 sparse 真正的分界在哪。
+> 参考：Formal et al., *SPLADE v2: Sparse Lexical and Expansion Model for Information Retrieval*, arXiv:2109.10086。
 
-材料：Formal et al., *SPLADE v2: Sparse Lexical and Expansion Model for Information Retrieval*, arXiv:2109.10086。
+做 RAG 检索选型时，最常见的二分法是：“BM25 是关键词匹配、没语义；dense embedding 有语义、但精确词容易漏。”可一旦碰上 **SPLADE** 这类 learned sparse retrieval 模型，这套二分法就失效了——它底层明明也是 BERT，能做语义泛化，但输出却是稀疏词表向量，直接进倒排索引。
 
-## 全局地图
-
-### 一句话摘要
-
-SPLADE 用 BERT 理解上下文，却不把整段压成一个不可读的稠密向量；它把理解结果“翻译”回 30,522 维 WordPiece 词表，只激活少数词及其权重，于是既能学习语义扩展，又能继续使用倒排索引做精确匹配。
-
-### 结构地图
+**核心结论**：dense 和 sparse 的真正分界不是“有没有语义”，而是**语义最后被投进什么坐标系、交给什么检索引擎执行**。Dense 把语义压进几百到几千个无名潜在维度，靠 ANN 做几何近邻；SPLADE 用 BERT 理解上下文，再借 MLM head 把结果展开回 30,522 维 WordPiece 词表，只激活少数词项，于是同时拿到语义扩展与倒排索引的精确匹配。
 
 ```text
-传统 BM25
-原文词项 -> 词频/IDF 权重 -> 稀疏词表向量 -> 倒排索引
-   |
-   | vocabulary mismatch：query 与 document 意思相近但用词不同
-   v
-SPLADE
-上下文 token -> BERT -> MLM head 对整张词表打分
-                         |
-                         +-- 原词重加权
-                         +-- 激活未出现但语义相关的词（扩展）
-                         v
-                 稀疏词表向量 -> 倒排索引
+BM25：    原文词项 → 词频/IDF 权重 → 稀疏词表向量 → 倒排索引
+            （痛点：vocabulary mismatch，意思一样但字面不同就漏召回）
 
-Dense retriever（对照）
-整段文本 -> encoder -> 低维稠密隐空间 -> ANN 向量索引
+SPLADE：  上下文 token → BERT → MLM head 对整张词表打分
+                                  ├── 原词重加权（term weighting）
+                                  └── 激活未出现但相关的词（expansion）
+                                → 稀疏词表向量 → 倒排索引
+
+Dense：   整段文本 → encoder → 低维稠密隐空间 → ANN 向量索引
 ```
 
-### 段落分类概览（Agent 判断，可覆盖）
+---
 
-- `[骨]` dense / sparse 真正的分界：坐标系与检索器
-- `[骨]` SPLADE 如何把上下文投回词表
-- `[肌]` 一个查询扩展的直觉例子
-- `[骨]` 为什么“稀疏”必须进入训练目标
-- `[骨]` SPLADE v2 的三项改进
-- `[肌]` 论文结果与边界
-- `[骨]` 在 RAG 中何时选 SPLADE、dense 或 hybrid
+## 一、拆掉误区：sparse 不等于“没有语义”
 
-## 第一段 `[骨]`：先拆掉一个误区——sparse 不等于“没有语义”
-
-最容易把检索方法分成：
+把两种表示摆在一起看就很清楚：
 
 ```text
-sparse = 关键词匹配、没有语义
- dense = embedding、有语义
+Dense：  文本 → [0.12, -0.37, 0.08, ...]          （潜在坐标，单维不可读）
+SPLADE： 文本 → {"retrieval": 2.1, "search": 1.4, "document": 0.8, ...} （词表坐标）
 ```
 
-这条分法对 BM25 尚可，对 SPLADE 已经失效。SPLADE 同样用预训练 Transformer 理解上下文；它与 dense retriever 的真正区别，是**最终表示的坐标轴**。
+SPLADE 的目标正如论文所述，是学出一种稀疏表示，既保留 Transformer 的上下文理解，又继承词袋模型的精确匹配与倒排索引效率（“exact matching of terms and the efficiency of inverted indexes”）。
+
+准确地说，SPLADE 做的是 **learned lexical retrieval（学习式词汇检索）**：匹配仍然发生在词汇坐标上，但**哪些词该被激活、权重该给多大**，全是从检索数据里端到端学出来的。
+
+---
+
+## 二、核心机制：借 MLM head 让每个位置对词表“联想”
+
+给定输入文本，BERT 为第 `i` 个 token 产出上下文表示 `h_i`，然后直接复用预训练的 **MLM head（masked language model head）**，对词表中每个词 `j` 打分：
 
 ```text
-Dense：
-文本 -> [0.12, -0.37, 0.08, ...]
-        每一维是模型学出的潜在方向，人通常说不清其含义
-
-SPLADE：
-文本 -> {"retrieval": 2.1, "search": 1.4, "document": 0.8, ...}
-        每一维直接对应 BERT 词表中的一个 WordPiece
+w_ij = MLM-logit(h_i, vocabulary-term j)
 ```
 
-Dense 把语义压进几百到几千个**潜在坐标**，再用 ANN（approximate nearest-neighbor，近似最近邻）找几何上接近的向量。SPLADE 把语义展开到 30,522 个**词汇坐标**，但只保留少数非零项，再用倒排索引找共享词项。
-
-论文原文把目标说得很清楚：
-
-> **Original:** “learning sparse representations for documents and queries, that could inherit from the desirable properties of bag-of-words models such as the exact matching of terms and the efficiency of inverted indexes.”
->
-> **直译（信）：** 学习文档和查询的稀疏表示，使其能够继承词袋模型的理想性质，例如词项精确匹配和倒排索引的效率。
->
-> **意译（达）：** 保留 BERT 的理解力，但让检索引擎最终仍看到“哪些词、各有多重要”，而不是一团只能做向量距离的隐空间坐标。
-
-**结构标注：核心概念换轴。** sparse / dense 不是语义能力的二分，而是“语义落在哪套基底上”的二分。
-
-### 碰撞 1
-
-如果一个词表维度是由神经网络根据上下文激活的，它仍然算“关键词检索”吗？
-
-更准确的说法是：**SPLADE 做的是 learned lexical retrieval（学习式词汇检索）**。匹配发生在词汇坐标上，但哪些词该出现、权重多大，是模型从数据中学出来的。
-
-## 第二段 `[骨]`：SPLADE 的核心动作——让每个位置对整张词表“联想”
-
-给定一段文本，BERT 先为第 i 个输入 token 产生上下文表示 hi。然后复用 masked language model head（MLM head，掩码语言模型预测头），对词表中每个词 j 计算一个分数：
+可以把它理解成“站在当前上下文位置，词表里的每个词有多相关”。比如原文出现 `car`，在合适语境下 MLM head 可能给出：
 
 ```text
-wij = MLM-logit(hi, vocabulary-term j)
+car        高分  ← 原词重加权（term weighting）
+vehicle    高分  ← 语义扩展（expansion）
+automobile 中分  ← 语义扩展
+engine     中分  ← 相关概念
+banana     负分  ← ReLU 后归零
 ```
 
-这一步可以理解为：**站在当前上下文位置，词表里的每个词有多可能、或多相关？**
-
-例如原文出现 `car`，在合适上下文里，MLM head 可能同时给这些词正分：
+SPLADE 把负分用 `ReLU` 砍掉，用 `log(1 + x)` 压制极端大值，再沿所有输入位置聚合。v2 的默认聚合方式是 **max pooling**：
 
 ```text
-car         高分  <- 原词重加权
-vehicle     高分  <- 语义扩展
-automobile  中分  <- 语义扩展
-engine      中分  <- 相关概念
-banana      负分  <- ReLU 后归零
+w_j = max_i log(1 + ReLU(w_ij))
 ```
 
-SPLADE 对负分做 ReLU，再用 `log(1 + x)` 压缩过大的正分，最后沿输入位置聚合。v2 的默认做法是 max pooling：
+整段文本最终变成一个 30,522 维向量，绝大多数维度为 0，少数非零项同时完成了**原词加权**与**同义/相关词扩展**两件事。
+
+> **注意**：MLM 预训练原本回答的是“被遮住的位置最可能填什么词”；SPLADE 只是借用它的词表投影层和语言先验，再通过检索排序目标端到端微调。最终权重应理解为**检索词项重要度**，不是校准过的完形填空概率。
+
+### 它怎么解决 vocabulary mismatch？
+
+假设 query 是 `treatment for a heart attack`，文档原文写的是 `managing myocardial infarction`。BM25 几乎找不到共享实词；而 SPLADE 可以在两侧各自扩展出相关词项：
 
 ```text
-w_j = max over input positions i of log(1 + ReLU(w_ij))
+query:    {heart, attack, treatment, myocardial, infarction, ...}
+document: {managing, myocardial, infarction, heart, attack, treatment, ...}
+
+score(q, d) = sum_j (w_qj * w_dj)
 ```
 
-于是整段文本得到一个 30,522 维向量 w；其中绝大多数维度为 0，少数维度对应被保留的词项及权重。
+打分依然是稀疏向量的点积，倒排索引只需为非零词项维护 posting list。（上面词项仅为机制示意，真实扩展取决于训练数据、负样本和稀疏正则。）
 
-首次出现的两个关键术语：
+---
 
-- **Expansion（扩展）**：激活原文中没出现、但可弥合 query-document 用词差异的词。
-- **Term weighting（词项加权）**：重新判断原文已有词在当前上下文中有多重要。
+## 三、为什么必须把“稀疏”写进训练目标？
 
-SPLADE 把两件事放进同一个算子：MLM head 既能“补词”，也能“调权”。
-
-**结构标注：机制骨架。** BERT 负责理解，MLM head 负责把理解结果投影回可索引的词表。
-
-### 点睛：这里不是把 MLM 的概率直接当检索概率
-
-MLM 预训练原本回答“遮住的位置最可能是什么词”；SPLADE 借用它的词表投影层和语言先验，再通过检索排序目标端到端微调。最终分数应理解为**检索词项权重**，不是严格校准的补词概率。
-
-## 第三段 `[肌]`：它如何解决 vocabulary mismatch？
-
-假设查询与文档分别是：
+如果只优化相关性，模型最偷懒的策略就是给每段文本激活一大堆相关词。召回也许涨了，但每个词的 posting list 会急剧膨胀，每个 query 要扫的倒排表暴增，倒排索引的速度优势就彻底没了：
 
 ```text
-query:    treatment for a heart attack
-文档原文: managing myocardial infarction
+扩展太少 → vocabulary mismatch 仍在 → 漏召回
+扩展太多 → posting list 爆炸        → 延迟与索引体积失控
 ```
 
-BM25 看到的共享实词可能很少：`heart attack` 与 `myocardial infarction` 字面不重合。
-
-SPLADE 可以在两侧产生扩展：
+因此 SPLADE 的完整训练目标是相关性与稀疏正则的联合优化：
 
 ```text
-query representation:
-{heart, attack, treatment, myocardial, infarction, ...}
-
-文档 representation:
-{managing, myocardial, infarction, heart, attack, treatment, ...}
+L_total = L_rank + lambda_q * L_sparse(query) + lambda_d * L_sparse(document)
 ```
 
-两者仍然通过词表维度的点积打分：
+- **`L_rank`**：论文用的是 in-batch contrastive loss（正文档 vs hard negatives + batch negatives），与 [[2026-07-13-infonce-vs-kl]] 中的 InfoNCE 是同一副骨架。
+- **`L_sparse`（FLOPS regularizer）**：它不像 L1 那样只数“非零项有多少”，而是惩罚单个词在 batch 里的平均激活平方：
 
 ```text
-score(q, d) = sum over vocabulary j of w_qj * w_dj
+L_FLOPS = sum_j (mean_activation(term j))^2
 ```
 
-只要某个词在 query 和 document 两个稀疏向量中都非零，它就贡献分数。倒排索引只需为非零词项保存 posting list（倒排表）。
+为什么用 FLOPS 而不用 L1？只用 L1 时，模型可能虽然激活词少，但大家都挤在少数热门词上，导致那几条 posting list 超长；FLOPS 对高频激活做平方惩罚，直接把热门词压散，更贴近倒排引擎的真实计算成本。
 
-注意：上例只是解释机制的示意，不代表具体 checkpoint 必然给出这些词或权重。真实扩展由训练数据、模型初始化、正负样本与稀疏正则共同决定。
+此外，论文特意给 query 和 document 设了不同的权重 `lambda_q`、`lambda_d`，因为两边成本不对称：文档离线编码一次即可，而 query 每次在线到来，多激活一个词就要在线多扫一条 posting list。
 
-**以上一段在支持第二段：** 查询扩展不是预先写好的同义词表，而是上下文化、任务驱动的词表激活。
+这也说明一个经常被忽略的评测盲区：**如果两个模型离线 nDCG 相同，但一个平均每个 query 激活 20 个词，另一个激活 200 个词，它们在线上绝不是同等质量的检索器。**
 
-## 第四段 `[骨]`：为什么不能让模型尽情扩展？
+---
 
-如果只优化相关性，最安全的策略可能是给每段文本激活大量相关词。召回或许上升，但每个词的 posting list 变长、每个 query 激活词变多，倒排索引会逐渐失去速度优势。
+## 四、SPLADE v2 的三项关键改动
 
-```text
-扩展太少 -> vocabulary mismatch 仍在 -> 漏召回
-扩展太多 -> posting lists 爆炸      -> 延迟和索引体积上升
-```
+1. **Sum pooling → Max pooling**：原版把不同位置对同一词的贡献相加，v2 取最大值——保留最强的一次语义证据，而不是靠重复累加。单这一改，MS MARCO MRR@10 从 0.322 提到 0.340，TREC DL 2019 nDCG@10 从 0.665 提到 0.684。
+2. **SPLADE-doc（只扩展文档、不扩展查询）**：query 侧保持原始词项，直接按 `score(q, d) = sum_{j in q} w_dj` 打分。这样在线查询完全不需要跑 BERT，所有重计算都离线烘焙进文档索引，用一定召回上限换极低的在线延迟。
+3. **Hard negatives + Cross-encoder distillation**：先用 SPLADE 自己挖难负样本，再用 cross-encoder 教师打分，以 **Margin-MSE** 拟合教师的正负分差（从 InfoNCE 的“谁该赢”进一步学到“该赢多少”）。
 
-所以 SPLADE 的完整目标不是单一 ranking loss，而是：
-
-```text
-L_total = L_rank
-        + lambda_q * L_sparse(query)
-        + lambda_d * L_sparse(document)
-```
-
-`L_rank` 在论文中是你已经见过的 in-batch contrastive loss：给定 query，让正文档在正样本、hard negative 和 batch negatives 中取得更高 softmax 概率。也就是说，它与 7 月 13 日那篇 InfoNCE 伴读属于同一骨架。
-
-稀疏侧使用 FLOPS regularizer。它不只惩罚“非零项总数”，还近似惩罚一个词在 batch 中被普遍激活的程度；高频激活会被平方放大：
-
-```text
-L_FLOPS = sum over term j of (average activation of term j)^2
-```
-
-直觉是：
-
-```text
-只做 L1：少开几个词就行，可能大家都挤到同一批热门词
-FLOPS：  还要避免热门维度形成超长 posting lists
-```
-
-这比“向量有多稀疏”更接近真正的线上成本，因为倒排检索慢不慢，还取决于非零项是否集中在少数高 document-frequency 词上。
-
-论文还给 query 与 document 分别设置 `lambda_q`、`lambda_d`。原因是二者成本结构不对称：文档表示可离线编码和建索引，而查询每次在线到来；query 激活更多词，就要在线访问更多 posting lists。
-
-**结构标注：效率不是部署后的补丁，而是训练目标的一部分。** SPLADE 学的不只是“相关性表示”，而是“在倒排引擎预算下的相关性表示”。
-
-### 碰撞 2
-
-如果两个模型 nDCG 相同，但一个平均每个 query 激活 20 个词，另一个激活 200 个词，它们是同一个质量的 retriever 吗？
-
-离线榜单上可能是；在线系统里不是。SPLADE 强迫我们把检索目标写完整：
-
-```text
-质量 + 延迟 + 索引体积 + 吞吐
-```
-
-## 第五段 `[骨]`：SPLADE v2 改了什么？
-
-论文的主线不是第一次提出 SPLADE，而是改进三个环节。
-
-### 1. Sum pooling 改成 max pooling
-
-原版把不同输入位置对同一词 j 的贡献相加；v2 取最大值。
-
-```text
-sum：多个位置反复联想到同一词，权重会累积
-max：保留最强的那次语义证据
-```
-
-max 更像在问：“整段里，哪个位置最有力地支持激活这个检索词？”论文实验中，SPLADE-max 相比原 SPLADE 在 MS MARCO MRR@10 从 0.322 提到 0.340，在 TREC DL 2019 nDCG@10 从 0.665 提到 0.684。
-
-### 2. SPLADE-doc：只扩展文档，不扩展查询
-
-它让 query 保持原始词项，分数变成：
-
-```text
-score(q, d) = sum over terms j appearing in q of document_weight_j
-```
-
-这样 query 侧无需运行 BERT，所有昂贵编码都可离线完成；代价是 query 端不能主动扩展。它回答了一个工程问题：**如果在线延迟比极致效果更重要，语义扩展能否全部“烘焙”进文档索引？**
-
-### 3. Hard negatives + cross-encoder distillation
-
-DistilSPLADE-max 用 SPLADE 挖更难的负样本，再让 cross-encoder teacher 为正负文档打分，用 Margin-MSE 学 teacher 的分差。
-
-这正好接回你之前的判断：
-
-```text
-InfoNCE / ranking loss：主要教“谁应该赢”
-Margin-MSE distillation：进一步教“应该赢多少”
-```
-
-SPLADE v2 的提升不应全部归功于“稀疏表示”这个架构标签；负样本质量、教师信号和 pooling 同样关键。
-
-**结构标注：论文贡献拆解。** 表示形式决定可用的索引，训练配方决定这个表示到底能有多好。
-
-## 第六段 `[肌]`：结果说明了什么，又没说明什么？
-
-论文 2021 年的主要结果：
+### 论文结果与边界
 
 | 模型 | MS MARCO MRR@10 | TREC DL 2019 nDCG@10 |
 |---|---:|---:|
@@ -253,95 +125,46 @@ SPLADE v2 的提升不应全部归功于“稀疏表示”这个架构标签；�
 | SPLADE-doc | 0.322 | 0.667 |
 | DistilSPLADE-max | 0.368 | 0.729 |
 
-在论文使用的 BEIR 子集上，DistilSPLADE-max 平均 nDCG@10 为 0.500；表中 ColBERT、BM25、TAS-B 分别为 0.455、0.440、0.435。它说明词汇坐标并未阻止模型获得强语义泛化，至少在当时这组零样本评测中表现很强。
+在论文使用的 BEIR 子集上，DistilSPLADE-max 平均 nDCG@10 达到 0.500（同表 ColBERT 0.455、BM25 0.440、TAS-B 0.435），证明词汇坐标并不会封死语义泛化能力。
 
-但不要把表读成“SPLADE 永远胜过 dense”：
+但别把这张表读成“SPLADE 全面碾压 dense”：
+- 这是 2021 年的时间切片，不覆盖后续一代 dense / multi-vector 模型；
+- DistilSPLADE-max 的大涨，很大一部分归功于 hard negatives + cross-encoder 蒸馏，而不只是“稀疏表示”本身；
+- 训练时的 FLOPS 只是代理指标，不等价于生产引擎上的真实 P95/P99 延迟；
+- WordPiece 切分碎片、误扩展和领域偏移同样会让所谓“词表可解释性”失真。
 
-- 这是 2021 年模型和基线的时间切片，不覆盖后来的 dense / multi-vector 模型。
-- ANN 与倒排索引的真实延迟都依赖实现、硬件、语料规模、过滤条件和目标 recall。
-- 论文的 FLOPS 是代理指标，不等于生产引擎的实测 P95/P99 延迟。
-- SPLADE 的词表可解释性强于 dense，但 WordPiece 碎片、错误扩展和领域偏差仍会让解释失真。
+---
 
-**结构标注：证据与边界。** 结果支持“learned sparse 可以兼得语义与倒排”，不支持“表示形式单独决定胜负”。
+## 五、RAG 工程选型：BM25、SPLADE、Dense 还是 Hybrid？
 
-## 第七段 `[骨]`：在 RAG 中，dense、SPLADE、hybrid 各把语义放在哪一层？
+把 SPLADE 看成一个**可学习的编译器**会很好理解：BERT 上下文表示是高级 IR，稀疏词表向量是倒排引擎能执行的指令，倒排索引是现成的成熟后端。它的强项和短板都来自这层编译目标（词表本身）。
 
-```text
-BM25
-语义主要留给：用户措辞、文档措辞、人工同义词规则
-索引看到：      原始词项
-优势：          精确、便宜、成熟
-风险：          vocabulary mismatch
+| 方案 | 索引看到什么 | 优势 | 主要风险 |
+|---|---|---|---|
+| **BM25** | 原始词项 | 精确、便宜、零编码成本 | vocabulary mismatch |
+| **SPLADE** | 学出来的词项与权重 | 语义扩展 + 倒排过滤 + 可检查命中词 | 索引膨胀、热门扩展词、文档更新需重编码 |
+| **Dense** | 稠密向量 | 强跨措辞语义压缩 | 精确实体/编号易丢、可解释弱、ANN 近似误差 |
+| **Hybrid** | 词项 + 向量双通道 | 召回信号互补、容错高 | 链路成本翻倍、分数融合与校准复杂 |
 
-SPLADE
-语义主要放在：encoder + MLM head 产生的词汇扩展
-索引看到：      学出来的词项与权重
-优势：          语义扩展 + 倒排索引 + 可检查词项
-风险：          索引膨胀、热门扩展词、领域错配
+实操选型经验：
+1. 业务里**实体名、SKU、错误码、法条号**很重要 → 必须保住 lexical 通道（BM25 或 SPLADE）。
+2. **自然语言改写多、措辞差异大** → 需要 dense 或 SPLADE 补 vocabulary mismatch。
+3. 已有成熟倒排基础设施（如 Elasticsearch/Lucene），且重度依赖结构化过滤 → SPLADE 接入顺滑。
+4. **文档高频更新** → 要把 SPLADE 文档编码和索引重建成本算进闭环（比 BM25 贵得多）。
+5. 高容错线上系统 → hybrid 通常最稳，但必须靠消融确认新增通道的 recall 增益值回票价。
 
-Dense
-语义主要放在：encoder 的潜在几何空间
-索引看到：      稠密向量
-优势：          跨措辞匹配、整体语义压缩
-风险：          精确实体/编号可能丢失，解释较弱，ANN 有近似误差
+以后再遇到任何“sparse embedding”方案，直接核对四件事：**坐标轴是词表还是无名隐空间？非零项是原词、规则还是学出来的？稀疏约束只看 L1 还是逼近 posting/FLOPS 成本？最终跑在倒排索引还是 ANN 上？**
 
-Hybrid
-语义放在：      词汇空间和潜在空间两边
-融合发生在：    分数级或排序级
-优势：          两类召回信号互补
-风险：          成本更高，融合权重与校准更复杂
-```
+---
 
-一个实用选择框架：
+## 延伸思考
 
-1. **实体名、产品码、错误码、法律条款号非常关键**：先确保 lexical 通道，BM25 或 SPLADE 不宜缺席。
-2. **query 与文档措辞差异大、自然语言改写多**：dense 或 SPLADE 都可能补 vocabulary mismatch。
-3. **已有成熟倒排基础设施，希望保留过滤、posting-level 优化与可解释调试**：SPLADE 很有吸引力。
-4. **语料频繁更新**：SPLADE 文档编码成本高于 BM25；要把重建或增量索引成本算进闭环。
-5. **线上容错要求高**：hybrid 往往比押注单一路径稳，但必须用消融证明新增通道带来的 recall 值得额外成本。
+1. 假设 SPLADE 给一篇原文只写了 `myocardial infarction` 的医学文档扩展出了 `heart attack`：这个扩展词适合用来解释“为什么被召回”，但绝不能当成“文档真的说过这句话”。把语义投回固定词表，究竟是保住了可解释性，还是把 latent space 换成了一套看起来更像人话的代理坐标？
+2. 当检索器可以隐式给文档“补词”时，RAG 的 provenance（来源可追溯性）应该退回到哪一层，才能避免把**召回路由标签**误当成**回答证据**？
 
-## 旁逸：SPLADE 与可学习编译器是同一个形状
+---
 
-这里的结构像“先用高级表示理解，再编译到既有执行引擎的指令集”：
-
-```text
-BERT 上下文表示 = 高级中间表示
-词表稀疏向量   = 倒排引擎可执行的指令
-倒排索引       = 成熟执行后端
-```
-
-SPLADE 没有抛弃几十年优化过的 inverted index，而是学习如何把语义“编译”成它能执行的形式。这个视角也解释了它的局限：编译目标受词表限制，词表里难以表达的概念只能靠若干词项近似。
-
-## 今日收束
-
-把整篇压成一句可复用的话：
-
-> **Dense 把语义压进不可命名的低维坐标，再做几何近邻；SPLADE 把语义展开回可命名的高维词表坐标，再做倒排匹配。两者都能学习语义，只是把语义放在不同层，并把执行交给不同检索器。**
-
-以后看到“sparse embedding”时，先问四件事：
-
-```text
-1. 坐标轴是什么？词表维度，还是无名 latent dimension？
-2. 非零项从哪来？原词、规则扩展，还是模型学习？
-3. 稀疏如何约束？只看 L1，还是直接逼近 posting / FLOPS 成本？
-4. 最终谁来检索？倒排索引、稀疏向量引擎，还是 ANN？
-```
-
-## 留给你的碰撞
-
-假设 SPLADE 给一篇医学文档扩展出了 `heart attack`，但原文只有 `myocardial infarction`：这条可解释的词项究竟是**证据**，还是只是模型为了召回学出的**路由标签**？
-
-如果生成模型后来引用该文档，我们能否把 SPLADE 的扩展词当成文档真的说过的话？不能。它适合解释“为什么被召回”，不等于解释“文档提供了什么事实”。
-
-## 读后一句话（留给你）
-
-读完后，你最想对作者说的一句话是什么？不要复述“SPLADE 是 learned sparse retrieval”，而是判断：**把语义投回固定词表，究竟是保住了可解释性，还是只把 latent space 换成了一套看起来更像人话的代理坐标？**
-
-## 终局问题
-
-当检索模型可以偷偷给文档添加原文没有的词时，RAG 的 provenance（来源可追溯性）应该从“命中了哪些词”退回到哪一层，才能避免把**召回理由**误当成**回答证据**？
-
-## 术语表
+## 术语速查
 
 | 英文 | 中文 | 本文含义 |
 |---|---|---|
@@ -359,4 +182,4 @@ SPLADE 没有抛弃几十年优化过的 inverted index，而是学习如何把�
 
 ## 下一步线索
 
-下一步只需继续追一个具体问题：读 *An Efficiency Study for SPLADE Models*（SIGIR 2022）中“regularization strength 如何形成 effectiveness-efficiency Pareto frontier”的部分。不要先看新模型名，重点检查：**训练时的 FLOPS 代理指标，是否真的预测了倒排引擎上的延迟、索引大小和吞吐？**
+接下来直接看 *An Efficiency Study for SPLADE Models*（SIGIR 2022）里关于 regularization strength 与 effectiveness-efficiency Pareto frontier 的部分，重点核查一个问题：**训练期的 FLOPS 代理指标，在真实倒排引擎上到底能不能准确预测延迟、索引体积和吞吐？**
