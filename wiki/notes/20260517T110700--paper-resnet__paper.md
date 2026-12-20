@@ -104,7 +104,7 @@ venue: CVPR 2016 (Best Paper Award), arXiv 1512.03385
 
 *方法成熟度*：一刀干净。Shortcut 是零参数 identity，没有 gate、没有 weighting、没有 attention——*能不带参数就不带参数*这件事被做到了极致。这是巧劲，不是蛮力。比起 Highway Network 多 30% 参数才能搞通 100+ 层，ResNet 是用"减法"赢的——减掉了 gate，反而走得更远。
 
-但有个未被讨论的*根本预设*：*假设最优解结构里 identity 层占比不小*。论文 motivation 反复说"如果最优是 identity，残差学起来更容易"——可万一最优解里 identity 层占比很小呢？比如某些任务（speech、video temporal）里每一层都需要做实质变换，identity 不是好的默认值。这种情况下 ResNet 的归纳偏置反而是包袱。这就是为什么后来 Transformer 在 NLP 上独立做出 residual+LayerNorm 后，*shortcut 这件事变成了通用配方，但 identity-as-default 的强度被 LayerNorm/Pre-LN 等机制反复重新校准*——大家在悄悄修正这个 "identity 是好默认值" 的假设。
+但有个未被讨论的*根本预设*：*假设最优解结构里 identity 层占比不小*。论文 motivation 反复说"如果最优是 identity，残差学起来更容易"——可万一最优解里 identity 层占比很小呢？比如某些任务（speech、video temporal）里每一层都需要做实质变换，identity 不是好的默认值。这种情况下 ResNet 的归纳偏置反而是包袱。这就是为什么后来 [[transformer-architecture|Transformer]] 在 NLP 上独立做出 residual+LayerNorm 后，*shortcut 这件事变成了通用配方，但 identity-as-default 的强度被 LayerNorm/Pre-LN 等机制反复重新校准*——大家在悄悄修正这个 "identity 是好默认值" 的假设。
 
 另一个隐忧是 *响应越来越小* 这个副发现的两面性——它说明 *F* 确实在学小修正，但也说明深层在做的事越来越"不那么必要"。这意味着 ResNet 的"深"，部分是冗余的，*1000 层和 100 层在做的事可能高度重叠*。后来 Stochastic Depth、DropPath、Layer Pruning 都在挖这个洞——证实了博导的怀疑：*ResNet 的深度有水分*。
 
@@ -116,15 +116,15 @@ venue: CVPR 2016 (Best Paper Award), arXiv 1512.03385
 
 ## 启发
 
-接 AlexNet 的「让权链」继续往下走，三视角连看：
+接 [[20260516T231626--paper-alexnet__paper|AlexNet]] 的「让权链」继续往下走，三视角连看：
 
 *1. 让权链的第二刀更精细——让的是"网络架构里的默认假设"*
 
 AlexNet 让的是"特征要不要人手设计"——粗粒度，整段流水线作废。ResNet 让的是"每一层默认在做什么"——细粒度，单层级别上把"做事"的负担反过来安排。从让权链的角度看，这是一次*更深的让*：连每一层应不应该做事，都让出去给优化器决定。
 
 *顺着这条线往下，下一刀在哪？*
-- Transformer 让的是"信息流的拓扑由谁决定"——RNN/CNN 都是人手设计的拓扑（顺序传递 / 局部聚合），attention 让"谁连谁"自己学。
-- ViT 让的是"图像该不该被当成 2D 网格"——直接当 token 序列，让模型自己发现 2D 结构。
+- Transformer 让的是"信息流的拓扑由谁决定"——RNN/[[convolutional-neural-network|CNN]] 都是人手设计的拓扑（顺序传递 / 局部聚合），attention 让"谁连谁"自己学。
+- [[20260519T193001--paper-vit__paper|ViT]] 让的是"图像该不该被当成 2D 网格"——直接当 token 序列，让模型自己发现 2D 结构。
 - Mamba/SSM 让的是"信息混合机制要不要人定"——softmax-attention 还是人手设计的机制，SSM 把混合也变成可学。
 
 ResNet 在这条链里的位置是 *第一个把"层与层关系"让权的工作*。它告诉后人：*让权可以做到层内级别*。
@@ -134,8 +134,8 @@ ResNet 在这条链里的位置是 *第一个把"层与层关系"让权的工作
 AlexNet 那篇启发里说押"让特征工程让出去"的赛道（金融因子、法律条款、医药描述符）。ResNet 把粒度细化了——*在已经端到端的领域里，找哪些"默认假设"还是人手设计的*，那是下一个 ResNet 时刻。
 
 具体抓手：
-- *评估指标的默认假设*：一堆 RAG、agent 公司还在用人手设计的 evaluation harness（precision@k、ROUGE、人工标注）。把"评估什么"也让出去（让模型自己长出 reward model）的公司，是潜在 ResNet 时刻——比如 Anthropic 的 Constitutional AI、OpenAI 的 RLHF→RLAIF 演进。
-- *推理框架的默认结构*：现在的 agent 框架默认 plan→tool→observation→reflect 这个 loop 是人定的——LangChain、AutoGen 都在卖这套手雕的循环。把循环结构也让出去（让模型自己学"该不该 plan、该不该 reflect"）的方向，是 OpenAI o1/o3、DeepSeek R1 这条线在做的事。卖死循环的公司是 plain net，卖让循环长出来的环境的公司是 ResNet。
+- *评估指标的默认假设*：一堆 [[retrieval-augmented-generation|RAG]]、agent 公司还在用人手设计的 evaluation harness（precision@k、ROUGE、人工标注）。把"评估什么"也让出去（让模型自己长出 [[rlhf|reward model]]）的公司，是潜在 ResNet 时刻——比如 [[anthropic|Anthropic]] 的 [[constitutional-ai|Constitutional AI]]、[[openai|OpenAI]] 的 RLHF→RLAIF 演进。
+- *推理框架的默认结构*：现在的 agent 框架默认 plan→tool→observation→reflect 这个 loop 是人定的——LangChain、AutoGen 都在卖这套手雕的循环。把循环结构也让出去（让模型自己学"该不该 plan、该不该 reflect"）的方向，是 OpenAI o1/o3、[[deepseek|DeepSeek]] R1 这条线在做的事。卖死循环的公司是 plain net，卖让循环长出来的环境的公司是 ResNet。
 - *判断器*：这家公司在卖"更精细的人手默认值"还是"让默认值自己浮现的环境"？前者越复杂越死路，后者越简单越值钱。ResNet 之所以横扫，是因为它的核心改动只有"加一根线"——*简单到能让权的方案，比复杂到无法让权的方案，长跑赢*。
 
 *3. RAG/大模型视角：当前栈里哪些"默认值"在等 ResNet 时刻？*
@@ -143,8 +143,8 @@ AlexNet 那篇启发里说押"让特征工程让出去"的赛道（金融因子�
 ResNet 的关键不是"加深"，是"把 identity 设为默认值"。把这个视角搬到 RAG 栈：
 
 - *Chunking 是默认值*：现在所有 RAG 默认要切 chunk，长度超 512 就切。ResNet 视角下应该问：如果"不切 chunk"是更合理的默认值呢？Late chunking、layout-aware、hierarchical retrieval 都在做这件事——*让"切不切、切多大"自己浮现*，而不是写死。
-- *Retrieval-augment 是默认值*：现在 RAG 默认每个 query 都走一次检索。ResNet 视角应该问：如果"不检索"是更合理的默认值呢？Self-RAG、Active Retrieval 让模型自己决定要不要检索——*让"检索动作"变成可学的而非默认的*。
-- *Top-k 是默认值*：默认取前 k 个 chunk 拼进 prompt。ResNet 视角应该问：如果"不取或取所有"是更合理的默认呢？长上下文模型让 k 趋向无穷，selective context 让 k 趋向 0，两边都在重定义这个默认值。
+- *Retrieval-augment 是默认值*：现在 RAG 默认每个 query 都走一次检索。ResNet 视角应该问：如果"不检索"是更合理的默认值呢？[[self-rag|Self-RAG]]、Active Retrieval 让模型自己决定要不要检索——*让"检索动作"变成可学的而非默认的*。
+- *Top-k 是默认值*：默认取前 k 个 chunk 拼进 prompt。ResNet 视角应该问：如果"不取或取所有"是更合理的默认呢？[[long-context-extension|长上下文]]模型让 k 趋向无穷，selective context 让 k 趋向 0，两边都在重定义这个默认值。
 
 *共同模式*：当前 RAG 栈的每一处"必须做"，都在等一个把它降为"可选默认"的工作。哪个先被降下来，哪条线就出 ResNet 时刻。
 

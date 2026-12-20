@@ -31,13 +31,13 @@ venue: NeurIPS 2017 (Google Brain / Google Research / U. Toronto)
 
 *it* 举起 query：「我是个代词，我想找一个名词，最好是能解释为什么 *too tired*。」全场的 key 都被它扫一遍，相似度高的就权重高。*animal* 的 key 写着「我是名词、生物、能累」——匹配。*street* 的 key 写着「我是地点、无生命」——不匹配。于是 *it* 把 *animal* 的 value（"指代生物"这个语义）大份拿过来，把 *street* 的 value 几乎不要。一轮会开完，*it* 的表示里就含上了 *animal* 的语义。
 
-整个过程一步完成。从 *it* 到 *animal* 的"路径长度"是 *1*，不管中间隔多少词。这就是论文表 1 那一行的含义：self-attention 的 maximum path length 是 *O(1)*，RNN 是 *O(n)*。距离不再是问题。
+整个过程一步完成。从 *it* 到 *animal* 的"路径长度"是 *1*，不管中间隔多少词。这就是论文表 1 那一行的含义：[[transformer-architecture|self-attention]] 的 maximum path length 是 *O(1)*，RNN 是 *O(n)*。距离不再是问题。
 
 *那为什么是 8 张桌子并行（multi-head）？* 一张桌子只能聊一种关系。「指代」是一类，「主谓搭配」是另一类，「修饰」又是一类。如果只用一个头，softmax 平均下来这些信号互相打架，averaging 抹平细节。论文做了消融：1 头比 8 头差 0.9 BLEU，32 头反而又变差——8 是甜点。每个头被强制做不同的事，分工出现。后来可视化发现，确实有的头专门管短距离句法、有的头管长距离指代——分工是涌现的，不是设计的。
 
 *那为什么要除一个 √dk？* 当 query 和 key 维度变大（论文里 dk=64），点积的量级也跟着涨。softmax 一旦输入过大就饱和——最大值那一项接近 1，其余近 0，梯度几乎消失。除以 √dk 把分布拉回温和区，让 softmax 还能学。这个设计在 1 年后所有人都开始用，省下无数次"为什么不收敛"的 debug。
 
-*那位置呢？* 砍掉 RNN 之后冒出一个新坑：模型现在完全不知道词的顺序。把句子打乱再喂进去，attention 算出的结果一模一样——对它来说"猫吃鱼"和"鱼吃猫"等价。作者打的补丁是直接在词向量上加一个 sin/cos 函数生成的位置编码：每个维度用一种波长，波长从 2π 到 10000·2π 几何级数排列。作者的赌注是「这种编码能让模型学相对位置」（PE_{pos+k} 可以表达成 PE_pos 的线性函数），但消融表 row (E) 里他们顺手做了对比：sin/cos 和 *learned positional embedding* 效果几乎完全相同。这意味着——*位置编码这块作者自己也没想透*。这个口子被后来的 RoPE、ALiBi、相对位置编码反复挖，挖了七年还在挖。
+*那位置呢？* 砍掉 RNN 之后冒出一个新坑：模型现在完全不知道词的顺序。把句子打乱再喂进去，attention 算出的结果一模一样——对它来说"猫吃鱼"和"鱼吃猫"等价。作者打的补丁是直接在词向量上加一个 sin/cos 函数生成的位置编码：每个维度用一种波长，波长从 2π 到 10000·2π 几何级数排列。作者的赌注是「这种编码能让模型学相对位置」（PE_{pos+k} 可以表达成 PE_pos 的线性函数），但消融表 row (E) 里他们顺手做了对比：sin/cos 和 *learned positional embedding* 效果几乎完全相同。这意味着——*位置编码这块作者自己也没想透*。这个口子被后来的 [[long-context-extension|RoPE]]、ALiBi、相对位置编码反复挖，挖了七年还在挖。
 
 *结果有多漂亮？* WMT'14 英德翻译，Transformer big 拿到 BLEU 28.4，比之前最好的 *集成模型* 还高 2 分以上；训练只用 8 张 P100、3.5 天。base model 用 12 小时跑完就已经超越所有已发表单模型。在英法翻译上 BLEU 41.8，训练成本不到上一届 SOTA 的四分之一。最有意思的是论文 6.3 节顺手做了英文句法分析（constituency parsing），啥都没改，4 层 Transformer 直接接近 SOTA——这其实是在悄悄说："这玩意儿不只是翻译模型，是个通用结构"。后来的故事大家都知道了。
 
@@ -63,7 +63,7 @@ RNN 时代我们以为"按顺序处理"是 sequence modeling 的天然属性—�
 
 *方法成熟度*：巧劲，但有三个未被作者讨论的根本预设，七年后回看每一个都是雷：
 
-(1) *O(n²) 复杂度被脚注一笔带过*。论文 4 节末尾轻描淡写"我们 plan to investigate restricted attention"——这是个非常诚实的脚注，但读者很容易忽略。今天大模型的上下文长度战争（128K、1M、10M）其实是在还这笔账。FlashAttention、Ring Attention、稀疏 attention 全是在做的事就是*缓解*这个 *O(n²)*，没人真正解决。作者那时假设「序列长度 n 通常小于表示维度 d」——在 2017 的 NMT 任务上对，2024 之后全错。
+(1) *O(n²) 复杂度被脚注一笔带过*。论文 4 节末尾轻描淡写"我们 plan to investigate restricted attention"——这是个非常诚实的脚注，但读者很容易忽略。今天大模型的上下文长度战争（128K、1M、10M）其实是在还这笔账。[[flash-attention|FlashAttention]]、Ring Attention、稀疏 attention 全是在做的事就是*缓解*这个 *O(n²)*，没人真正解决。作者那时假设「序列长度 n 通常小于表示维度 d」——在 2017 的 NMT 任务上对，2024 之后全错。
 
 (2) *位置编码的 hypothesize 没坐实*。前面已说，sin/cos 和 learned 等效说明这块没想透。后续 RoPE / ALiBi 都在挖这个坑。作者把"相对位置可由 PE 线性表达"当成动机，但模型实际是不是真用了这个性质，没有任何证据。
 
@@ -71,9 +71,9 @@ RNN 时代我们以为"按顺序处理"是 sequence modeling 的天然属性—�
 
 *实验诚意*：高。Table 3 的 ablation 该消的都消了——头数、key 维度、模型规模、dropout、label smoothing、位置编码方式，每行都有数。两个数据集（EN-DE / EN-FR）+ 一个迁移任务（constituency parsing）。FLOPs 估算公开。基本无水分。
 
-*写作功力*：教科书级。5 页核心内容，配图清晰到工程师能照着 reproduce。Section 4 *Why Self-Attention* 用 path length / sequential ops / per-layer complexity 三个维度直接对位 RNN/CNN/Self-Attention，是把"为什么这么做"摆在桌上而不是塞进附录的范本。
+*写作功力*：教科书级。5 页核心内容，配图清晰到工程师能照着 reproduce。Section 4 *Why Self-Attention* 用 path length / sequential ops / per-layer complexity 三个维度直接对位 RNN/[[convolutional-neural-network|CNN]]/Self-Attention，是把"为什么这么做"摆在桌上而不是塞进附录的范本。
 
-*判决*：*strong accept*。21 世纪深度学习三大奠基论文之一（另两个是 AlexNet、ResNet）。这种论文的"评分"已经没意义——它已经是行业的语法。
+*判决*：*strong accept*。21 世纪深度学习三大奠基论文之一（另两个是 [[20260516T231626--paper-alexnet__paper|AlexNet]]、[[20260517T110700--paper-resnet__paper|ResNet]]）。这种论文的"评分"已经没意义——它已经是行业的语法。
 
 # 启发
 

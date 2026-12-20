@@ -13,7 +13,7 @@ venue: NeurIPS 2023
 
 ## 一句话
 
-把 item ID 从 "无意义整数" 换成 "RQ-VAE 量化出的 4 个分层码"，让推荐系统从"在 N 个向量里找最近邻"变成"自回归地把下个 item 的 ID 一码一码生成出来"——内存砍 95%、新 item 不靠双塔也能推。
+把 item ID 从 "无意义整数" 换成 "[[20260526T154848--paper-rqvae__paper|RQ-VAE]] 量化出的 4 个分层码"，让推荐系统从"在 N 个向量里找最近邻"变成"自回归地把下个 item 的 ID 一码一码生成出来"——内存砍 95%、新 item 不靠[[dense-passage-retrieval|双塔]]也能推。
 
 ## 问题：召回阶段的双塔到了瓶颈
 
@@ -33,7 +33,7 @@ YouTube 那篇 deep neural networks for recommender systems（2016）已经把�
 
 ## 翻译：把每个 item 的 ID 换成 4 个分层码
 
-锚点：一个具体的商品。比如 Amazon Beauty 里有件商品叫 "Maybelline Color Sensational Lipstick - Red Revival"。它的内容 embedding（用 SentenceT5 编码标题+描述+品牌）是 768 维向量。TIGER 要做的事是：把这个 768 维向量压成 *4 个整数*，比如 (7, 23, 145, 0)——这就是它的 Semantic ID。
+锚点：一个具体的商品。比如 Amazon Beauty 里有件商品叫 "Maybelline Color Sensational Lipstick - Red Revival"。它的内容 embedding（用 SentenceT5 编码标题+描述+品牌）是 768 维向量。TIGER 要做的事是：把这个 768 维向量压成 *4 个整数*，比如 (7, 23, 145, 0)——这就是它的 [[residual-quantization-semantic-id|Semantic ID]]。
 
 ### 第一步：内容 → 4 个码
 
@@ -79,7 +79,7 @@ input = [user_id_token,
 
 ### 第三步：seq2seq 自回归生成下一个 item 的 4 码
 
-模型本体是一个标准的 Transformer Encoder-Decoder，4 层 / 6 头 / 64 维，总参数 1300 万。
+模型本体是一个标准的 [[transformer-architecture|Transformer]] Encoder-Decoder，4 层 / 6 头 / 64 维，总参数 1300 万。
 
 ```
        +----------------+
@@ -131,7 +131,7 @@ TIGER：把用户历史输入 Transformer，*把下一个 item 的 ID 一码一�
 
 Random ID 性能崩塌——比 LSH 差三倍，比 RQ-VAE 差近四倍。这告诉你：**生成式检索的能力 100% 来自 ID 本身的语义结构**，不是来自 Transformer 的"自回归"机制本身。Transformer 只是把 ID 之间的语义关系学出来的工具，*ID 设计才是核心*。
 
-这个副发现的迁移意义巨大。任何想做生成式检索的工作（搜索、广告、对话推荐），核心问题都不是"用什么生成模型"，而是"item 怎么编 ID"。换 LLaMA 还是换 GPT-4 不重要，**ID encoding 错了就全错**。
+这个副发现的迁移意义巨大。任何想做生成式检索的工作（搜索、广告、对话推荐），核心问题都不是"用什么生成模型"，而是"item 怎么编 ID"。换 [[llama|LLaMA]] 还是换 [[gpt-4|GPT-4]] 不重要，**ID encoding 错了就全错**。
 
 ### 关键性能数字
 
@@ -194,7 +194,7 @@ Cold-start（移除 5% 测试 item 的训练交互后做推荐）：
 TIGER 第一次系统化地把这个假设打破——*ID 是个可学的离散表示*，从内容 embedding 量化而来，本身携带语义层级。这一颠倒之后，整个推荐管线的形状都变了：
 
 - 不再需要为每个 item 学一个独立 embedding（cold-start 解决）
-- 不再需要 ANN/MIPS 索引（Transformer 自己生成）
+- 不再需要 [[ann-vector-search|ANN]]/MIPS 索引（Transformer 自己生成）
 - 多样性控制从重排阶段下沉到 ID 解码阶段（直接调温度）
 - 增量 indexing 从"加 embedding 列"变成"算几次 RQ-VAE"（O(1) 操作）
 
