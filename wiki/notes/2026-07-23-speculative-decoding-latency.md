@@ -1,23 +1,17 @@
 # 投机解码：用小模型猜，大模型一次并行验
 
-命中薄弱点：retrieval 以外的推理系统；递进 07-14 的 KV cache「显存账」，今天改算自回归生成的「延迟账」。
+> 脉络：推理系统主线——接 07-14 的 KV cache「显存账」与 PagedAttention，今天算自回归生成的「延迟账」。来源：Leviathan et al., *Fast Inference from Transformers via Speculative Decoding*（arXiv:2211.17192）；Cai et al., *Medusa*（arXiv:2401.10774）。
 
-来源：Leviathan et al., *Fast Inference from Transformers via Speculative Decoding*（arXiv:2211.17192）；Cai et al., *Medusa: Simple LLM Inference Acceleration Framework with Multiple Decoding Heads*（arXiv:2401.10774）。
+哪怕上了 KV cache、换了顶配 GPU，大模型的逐字吐出速度依然慢得让人焦躁。监控一看，GPU 的显存带宽跑满了，算力利用率却趴在地板上。原因很直接：KV cache 只省掉了旧 token 的重算，没打破自回归的串行依赖——每吐一个新 token，都得把几十 GB 的权重从显存搬一遍。
 
-## 全局地图
-
-### 一句话摘要
-
-投机解码没有让大模型少判断，而是让便宜的 draft 模型先提出多个候选，再让大模型在一次前向中并行核验；它用更多总计算换更少串行轮次，而收益上限由「候选被接受的概率」决定。
-
-### 结构地图
+**投机解码（speculative decoding）的思路不是让大模型少干活，而是让一个便宜的 draft 模型先串行猜出 $k$ 个候选，再让大模型在一次前向里并行核验。** 它本质上是用更多总计算量（FLOPs）换更少的串行轮次，而收益上限完全卡在「候选被接受的概率 $\alpha$」上。
 
 ```text
-普通解码
+普通解码：
   大模型 -> token 1 -> 大模型 -> token 2 -> 大模型 -> token 3
              wait                    wait
 
-投机解码
+投机解码：
   小模型串行猜 k 个候选
           |
           v
@@ -27,102 +21,74 @@
           +-- 在首个拒绝处纠正
           +-- 进入下一轮
 
-延迟收益
-  = 每轮平均产出的 token 数
-    / (一次验证成本 + draft 成本 + 调度成本)
+延迟收益 = 每轮平均产出的 token 数 / (一次验证成本 + draft 成本 + 调度成本)
 ```
 
-### 段落分类（Agent 判断）
+---
 
-- [骨] 生成为什么慢：真正欠下的是串行依赖债。
-- [骨] 为什么一次验证多个 token，不等于大模型偷偷跳过计算。
-- [肌] 精确采样如何保证输出分布不变。
-- [骨] 接受率如何决定加速比上限。
-- [肌] Medusa 如何去掉独立 draft 模型。
-- [骨] 什么时候会更慢，以及系统设计该盯什么指标。
+## 一、生成为什么慢：欠下的是串行依赖债
 
-## 逐段伴读
-
-### 1. [骨] 生成慢，不只是因为模型大
-
-论文的起点是：
+Leviathan et al. 论文开篇一句话点破痛点：
 
 > “Decoding K tokens takes K serial runs of the model.”
->
-> 生成 K 个 token，需要把大模型串行运行 K 次。
 
-训练或 prompt prefill 时，一整段 token 已经已知，GPU 可以同时处理许多位置。生成时却不同：第 t+1 个 token 的条件里包含第 t 个 token，所以 t 没落地，t+1 就不能开始。KV cache 省掉了对旧 token 的重复计算，却没有消灭这个依赖链。
+训练和 prompt prefill 时，整段 token 都在手里，GPU 可以并行吃掉几千个位置。到了 decode 阶段，第 $t+1$ 个 token 依赖第 $t$ 个 token 的采样结果，$t$ 没落地，$t+1$ 就没法算。
 
-这正是 07-14「显存账」背面的「延迟账」：
+这正好是 07-14「显存账」的另一面：
 
 ```text
 KV cache 解决：过去的 K/V 不要重算
 它没有解决：未来 token 必须一个接一个确认
 ```
 
-单 token decode 通常还是 memory-bound：每生成一个 token，都要把大模型的大量权重搬过计算单元，但一次只服务很少的 token，GPU 算力吃不满。真正昂贵的不是某个 token 的乘加本身，而是为每个 token 单独发动一次整台大机器。
+单 token decode 通常是 **memory-bound** 的：每次只算一个位置，却要把整台大模型的权重搬过计算单元，GPU 的 Tensor Core 大部分时间在空转。真正贵的不是这个 token 的乘加运算，而是为每个 token 单独发动一次整台大机器。
 
-结构标注：核心问题定义；把「模型计算量大」改写为「串行轮次多、每轮硬件利用率低」。
+---
 
-### 2. [骨] 投机解码把串行债改写成批量验证
+## 二、把串行债改写成批量验证
 
-设目标大模型为 p，便宜的 draft 模型为 q。每轮做三件事：
+设目标大模型为 $p$，便宜的 draft 模型为 $q$。每轮分三步：
 
-1. q 自回归猜出 k 个 token：x1, x2, ..., xk。
-2. 把这 k 个候选一起送给 p；由于候选序列已经给定，p 可像短 prefill 一样并行算出每个位置的目标分布。
-3. 从左到右核验，接受最长前缀；遇到第一个拒绝便纠正，然后开始下一轮。
+1. $q$ 自回归猜出 $k$ 个候选 token：$x_1, x_2, \dots, x_k$。
+2. 把这 $k$ 个候选一起塞给 $p$；由于候选序列已经写定，$p$ 可以像跑一次短 prefill 一样，并行算出每个位置的目标概率分布。
+3. 从左到右核验，接受最长正确前缀；遇到第一个被拒位置就当场纠正，进入下一轮。
 
-关键区别是「生成」和「评分」：
+这里的关键区别在于「生成」和「评分」：生成第 $i$ 个 token 时，前面的词还没定，只能等；验证时，$k$ 个候选全写在纸上了，大模型可以一次性给这 $k$ 个位置打分。
 
-- 生成第 i 个 token 时，输入中的第 i 个 token 还不存在，必须等待。
-- 验证时，draft 已经把 k 个候选都写在纸上，大模型可以同时给这 k 个位置打分。
-
-因此，“验证比生成便宜”不是说验证每个 token 的 FLOPs 神奇地更少。更准确地说：k 个位置合在一次大模型调用里，更容易并行，能摊薄权重读取、kernel launch 和同步成本。它甚至可能增加总 FLOPs，却降低 wall-clock latency。
-
-这里容易混淆两种效率：
+因此，“验证比生成便宜”并不是每个 token 的 FLOPs 神奇地变少了，而是把 $k$ 个位置合进一次大模型调用，**摊薄了权重读取、kernel launch 和同步开销**。总 FLOPs 甚至可能变多，但用户的等待时间（wall-clock latency）降了下来：
 
 ```text
-算力效率：完成任务用了多少 FLOPs / 能量
+算力效率：完成任务总共花了多少 FLOPs / 电量
 延迟效率：用户等了多少毫秒
 
-投机解码通常牺牲前者，争取后者。
+投机解码通常是牺牲前者，换取后者。
 ```
 
-结构标注：核心机制；回答“为什么验证比逐个生成便宜”。
+---
 
-### 3. [肌] “验”不是只看 argmax：精确采样保持分布不变
+## 三、精确采样：怎么保证加速不偷换输出分布
 
-如果温度为 0，只做 greedy decoding，核验很直观：draft 候选等于大模型在该位置的 argmax 就接受，否则改用大模型的 token。
+如果温度为 0（greedy decoding），核验很简单：候选等于大模型该位置的 argmax 就收，不等就改。
 
-但随机采样时，不能把“不是大模型第一名”的候选一律拒绝。假设 draft 对候选 x 给概率 q(x)，目标模型给概率 p(x)，精确投机采样以
+但一旦开启随机采样，就不能把“不是大模型第一名”的候选一律毙掉，否则输出分布会变歪。设 draft 对候选 $x$ 给出的概率是 $q(x)$，目标模型给出的是 $p(x)$，精确投机采样（rejection sampling）按以下概率接受 $x$：
 
 ```text
 accept(x) = min(1, p(x) / q(x))
 ```
 
-的概率接受它。
+直觉很清楚：
 
-直觉是：
+- 如果 $q(x) \le p(x)$（小模型没比大模型更偏爱 $x$），直接 100% 接受；
+- 如果 $q(x) > p(x)$（小模型过度推销了 $x$），只按 $p(x)/q(x)$ 的比例接受；
+- 一旦被拒，不能直接从 $p$ 重采，而是从归一化后的残差分布 $\max(0, p - q)$ 里采样。
 
-- q 没有比 p 更偏爱 x，即 q(x) <= p(x)，就总能接受；
-- q 过度推荐 x，即 q(x) > p(x)，只接受其中 p(x)/q(x) 的比例；
-- 被拒绝后，不能随手从 p 重采，而要从归一化后的 max(0, p-q) 残差分布采样。
+这一增一减刚好把偏差抵消干净，最终吐出的 token **严格服从目标分布 $p$**（原论文强调 *"without any changes to the outputs"*）。经典投机解码是**无损推理调度算法**，不是量化那类有损压缩。如果工程实现改用“足够合理就收”的启发式规则，速度可能更快，但已经放弃了分布等价，评测时必须和无损方案分开算账。
 
-这样一增一减，最终产出的 token 仍严格服从 p。原论文强调：
+---
 
-> “without any changes to the outputs”
->
-> 不改变输出分布。
+## 四、接受率 $\alpha$ 是加速比的总闸门
 
-所以，经典 speculative decoding 是无损的推理调度算法，不是量化那样的近似模型压缩。若实现采用“足够像就接受”的启发式规则，则可能更快，但已经放弃严格分布等价；要把这两类方案分开评测。
-
-结构标注：机制证据；说明“加速”如何不偷换模型质量。
-
-以上 1 段在支持第二节的核心机制：接受规则不仅查对错，还负责守住目标分布。
-
-### 4. [骨] 接受率 alpha 才是加速比的总闸门
-
-令 alpha 表示每个 draft token 被接受的平均概率，并先做一个简化假设：各位置接受事件近似独立；每轮猜 k 个，而且全部接受后目标模型还能顺手产出一个 bonus token。那么每轮平均推进的 token 数是：
+设每个 draft token 被接受的平均概率为 $\alpha$，并先做一个简化假设：各位置接受近似独立；每轮猜 $k$ 个，且全部通过后大模型顺手多吐 1 个 bonus token。那么每轮平均推进的 token 数就是一串等比数列：
 
 ```text
 E[tokens per round]
@@ -130,27 +96,27 @@ E[tokens per round]
   = (1 - alpha^(k+1)) / (1 - alpha)
 ```
 
-为什么是这串等比数列？每轮至少会得到 1 个有效 token；要得到第 2 个，首个候选须被接受，概率为 alpha；要得到第 3 个，前两个都须接受，概率为 alpha^2；依此类推。
+道理很简单：每轮保底拿 1 个有效 token（就算第 1 个被拒，大模型也会当场吐出纠正后的第 1 个）；拿第 2 个需要第 1 个过关（概率 $\alpha$）；拿第 3 个需要前两个都过关（概率 $\alpha^2$）；以此类推。
 
-用 k=4、每个 draft 步骤成本约为一次大模型解码的 0.1 倍，并暂时把一次批量验证近似为一次大模型调用：
+举个具体数：设 $k=4$，draft 每步成本是大模型单步的 0.1 倍，且暂时把一次批量验证近似看成一次大模型调用：
 
-| 平均接受率 alpha | 每轮平均推进 token | 理想化加速比 |
+| 平均接受率 $\alpha$ | 每轮平均推进 token | 理想化加速比 |
 |---:|---:|---:|
 | 0.5 | 1.9375 | 1.38x |
 | 0.8 | 3.3616 | 2.40x |
 | 0.9 | 4.0951 | 2.93x |
 
-这里的“理想化”很重要。真实分母还包括批量验证随 k 增长的成本、draft 的 KV cache、候选搬运、调度和 kernel 开销。因此不能看到“每轮验证 5 个位置”就声称 5 倍加速。
+注意表头写的是“理想化”。真实分母里还有批量验证随 $k$ 增长的开销、draft 的 KV cache、候选搬运和调度成本，所以绝不能看到“一次验 5 个位置”就喊 5 倍加速。
 
-也不能无限增大 k。候选越往后，前缀全被接受的概率按 alpha 的幂衰减；而草稿与验证成本仍继续增加。alpha=0.5 时，第 4 个候选真正派上用场需要前三个都过关，机会只剩 0.5^3；长草稿大多会在前面被截断。
+这也解释了为什么 $k$ 不能无脑调大：第 $i$ 个候选能派上用场的前提是前面 $i-1$ 个全过关，存活率按 $\alpha^{i-1}$ 指数衰减。$\alpha=0.5$ 时，第 4 个候选真正用上的概率只剩 $0.5^3 = 12.5\%$，草稿拉太长只会白烧算力和显存，大部分都在前面被截断了。
 
-结构标注：核心定量框架；把“能不能加速”压缩为接受率、草稿长度和成本比三个变量。
+---
 
-### 5. [肌] Medusa：不再养一个小模型，直接让大模型长出几颗“预判头”
+## 五、Medusa：去掉独立小模型，让大模型自己长“预判头”
 
-独立 draft 模型有现实成本：需要额外权重、额外 KV cache，还要调度两个模型；更麻烦的是 q 与 p 越不一致，alpha 越低。
+养一个独立 draft 模型在工程上很烦：要额外加载权重、维护第二份 KV cache、编排两个模型调度，而且 $q$ 和 $p$ 越不像，$\alpha$ 越惨。
 
-Medusa 的改法是在原模型最后的 hidden state 上挂多个轻量 decoding heads：第 1 个头猜下一个 token，第 2 个头猜下下个，依此类推。多个头给出多条候选，再用 tree attention 把共享前缀的候选树一次送入主干模型验证。
+Medusa 的做法是在原模型最后的 hidden state 上直接挂几个轻量的 decoding heads：Head 1 猜 $t+1$，Head 2 猜 $t+2$，Head 3 猜 $t+3$……然后把各头给出的多条候选拼成一棵共享前缀的候选树，用 **tree attention** 一次喂给主干模型并行验：
 
 ```text
 同一 hidden state
@@ -165,91 +131,60 @@ Medusa 的改法是在原模型最后的 hidden state 上挂多个轻量 decodin
        backbone parallel verify
 ```
 
-它省掉了独立 draft 模型，但付出另一种代价：更远位置的预测没有真正看到前一个采样 token，条件信息更弱，所以通常要保留多个候选分支。Medusa 论文也区分 rejection sampling 与 typical acceptance：前者可保持原分布，后者用“足够合理”的阈值换取更长接受长度与更高速度，但不再承诺严格等价。
+它省掉了独立 draft 模型，代价是更远位置的 head 看不到前面位置实际采出来的 token，条件信息更弱，只能靠保留多分支候选树来补命中率。Medusa 论文也明确区分了 **rejection sampling**（守住原分布）和 **typical acceptance**（用“足够合理”的阈值换更长接受长度和更高速度，放弃严格分布等价）。
 
-结构标注：支持性变体；展示同一“先猜后验”骨架如何重新安排 draft 成本。
+---
 
-以上 1 段在支持第四节：系统优化不只提高 alpha，也可以降低获得候选的成本。
+## 六、什么时候会反而更慢？工程上线盯什么指标
 
-### 6. [骨] 什么时候投机解码会更慢
+投机解码不是装上就快的免费午餐，下面五种情况很容易把收益吃干抹净：
 
-它不是“装上就快”的免费午餐。以下场景会吞掉收益：
+1. **draft 和目标模型对不上胃口**：高温开放采样、跨语言切换、代码里的稀有标识符都会把 $\alpha$ 拉垮。
+2. **draft 本身太贵**：小模型再小也是串行跑 $k$ 步，如果成本比压不下来，省下的大模型轮次全贴给草稿了。
+3. **$k$ 选太大**：远端候选边际存活率极低，白占算力和显存。
+4. **高并发已经把 GPU 算力填满**：投机验证增加了单请求的总计算量；低并发下能救单请求延迟，但高并发满载时会拉低系统总吞吐，请求在队列里等得更久，端到端延迟反而恶化。
+5. **验证路径实现粗糙**：attention mask、候选树和 KV cache 剪枝如果引入大量显存拷贝，理论并行度兑现不了。
 
-1. draft 与目标模型不一致。开放式高温采样、跨语言切换、代码中的稀有标识符，都可能拉低 alpha。
-2. draft 太贵。小模型虽小，却要串行跑 k 步；若成本比不够低，省下的大模型轮次会被草稿吃回去。
-3. k 选得太大。远端候选的边际存活率很低，却仍消耗计算与显存。
-4. 高并发服务已把 GPU 填满。投机验证增加每请求的计算量，可能改善单请求 latency，却损害总吞吐，排队后端到端延迟反而上升。
-5. 验证实现不够好。若 attention mask、候选树和 KV cache 管理引入大量搬运，理论并行性不会自动变成真实加速。
-
-所以线上不应只报 tokens/s。至少要分开看：
+因此线上压测不能只看一个笼统的 `tokens/s`，至少要拆开盯这七项：
 
 ```text
-acceptance rate by position
-accepted tokens per verification
-cost(draft) / cost(target decode)
-verification latency as k changes
-inter-token latency (ITL)
-throughput under target concurrency
-output-distribution or quality regression
+acceptance rate by position          # 各位置的接受率衰减曲线
+accepted tokens per verification     # 每轮实际推进多少 token
+cost(draft) / cost(target decode)    # 草稿相对成本
+verification latency as k changes    # 验证耗时随 k 的增长
+inter-token latency (ITL)            # 单请求吐字间隔
+throughput under target concurrency  # 目标并发下的总吞吐
+output-distribution / quality check  # 分布或任务质量是否回退
 ```
 
-这把 07-14 的 PagedAttention 与今天连起来了：PagedAttention 提高“同一时刻能容纳多少请求”的容量利用率；投机解码减少“一个请求需要多少次串行大模型调用”。一个主要管空间，一个主要管时间，但二者会争夺同一批 GPU 计算与显存资源，必须在真实并发分布下一起评测。
+顺便把 07-14 的 PagedAttention 接上：PagedAttention 解决的是**空间账**（同一时刻能塞进多少并发请求），投机解码解决的是**时间账**（单个请求要跑多少轮串行大模型）。两者抢的是同一批 GPU 算力和显存带宽，必须在真实线上并发分布下联合压测。
 
-结构标注：边界条件与端到端闭环；把论文机制接回 serving 指标和线上流量。
+### 顺手拆一个类比和一个反驳
 
-## 注疏：一个容易反直觉的侧光
+- **和 CPU speculative execution 的区别**：骨架一样——先押高概率路径干未来的活，猜对省等待，猜错回滚。但 CPU 分支预测猜的是一条确定路径；随机 LLM 解码必须靠 rejection sampling + 残差采样，守住**整个概率分布**，而不只是“看着差不多”。
+- **最强反驳：“总 FLOPs 变多了，这只是把成本藏起来，不算真提效。”** 这话不能一棍子打死，要看目标函数：如果业务要单请求低延迟、且单 token decode 严重 memory-bound，拿原本闲置的算力换更少的权重搬运轮次，是划算的 Pareto 交换；如果集群已经高并发满载、你追求的是每瓦总吞吐，那这个反驳完全成立。
 
-这里的论证结构和 CPU speculative execution 是同一个形状：先沿高概率路径做未来工作，猜对就省等待，猜错就丢弃并回滚。但两者有一个关键差异：CPU 分支预测通常猜一条确定路径；随机 LLM 解码必须通过接受-拒绝与残差采样，守住整个概率分布，而不只是守住“最后结果看起来合理”。
+---
 
-最强反驳是：既然总 FLOPs 可能增加，这只是把成本藏起来，不能叫效率提升。
+## 延伸思考
 
-更准确的回应不是否认，而是拆开目标函数：如果目标是单请求低延迟、GPU 在单 token decode 时又严重 memory-bound，那么用闲置算力换更少的权重读取和同步轮次是合理交易；如果目标是满载集群的每瓦吞吐，反驳可能成立。投机解码没有统一的“更高效”，只有相对于工作负载目标的 Pareto 交换。
+当系统为了更快而把 rejection sampling 换成 typical acceptance（接受“足够合理”而非严格同分布的候选），它就从无损调度跨进了近似推理。这部分多出来的“质量债”，应该用解码器局部的 KL/概率差异来度量，还是必须回到用户任务的端到端成功率来验收？
 
-## 全文复盘
+## 术语速查
 
-### 理解轨迹
+| 英文 | 中文 | 本文含义 |
+|---|---|---|
+| autoregressive decoding | 自回归解码 | 下一个 token 依赖此前已生成前缀 |
+| draft model | 草稿模型 | 低成本提出未来候选的小模型 $q$ |
+| target model | 目标模型 | 最终定义输出分布的大模型 $p$ |
+| verification | 验证 | 目标模型一次前向并行评估多个候选位置 |
+| rejection sampling | 接受-拒绝采样 | 通过概率校正保持目标分布严格不变 |
+| acceptance rate | 接受率 | draft token 通过目标模型核验的平均概率 $\alpha$ |
+| bonus token | 奖励 token | 草稿全通过后，目标模型顺手多产出的 1 个 token |
+| tree attention | 树形注意力 | 共享候选前缀、并行验证多分支的注意力结构 |
+| memory-bound | 内存带宽受限 | 耗时主要卡在权重/数据搬运而非乘加峰值 |
 
-```text
-KV cache：旧状态不重算
-    |
-    v
-仍有串行依赖：每个新 token 要等前一个
-    |
-    v
-cheap draft 提前写出未来候选
-    |
-    v
-large target 批量并行验证
-    |
-    +-- exact acceptance：守住目标分布
-    |
-    +-- acceptance rate：决定每轮能前进多远
-    |
-    +-- cost ratio / concurrency：决定理论收益能否落地
-```
+## 延伸阅读
 
-### 读后一句话
-
-请保留一句自己的判断：投机解码究竟是在“减少计算”，还是在“购买并行性”？如果你只能选一个线上指标证明它有价值，你会选 ITL、吞吐、每 token 成本，还是质量不回退？
-
-### 终局问题
-
-当系统用 typical acceptance 接受“足够合理”而非严格同分布的候选时，它已经从无损调度跨进了近似推理；那么这部分质量债，应该由解码器的局部概率差异来度量，还是必须回到用户任务的端到端成功率来度量？
-
-### 术语表
-
-| English | 中文 | 本文含义 | 位置 |
-|---|---|---|---|
-| autoregressive decoding | 自回归解码 | 下一个 token 依赖此前已生成前缀 | 第 1 节 |
-| draft model | 草稿模型 | 低成本提出未来候选的模型 q | 第 2 节 |
-| target model | 目标模型 | 最终定义输出分布的大模型 p | 第 2 节 |
-| verification | 验证 | 目标模型并行评估多个候选位置 | 第 2 节 |
-| rejection sampling | 接受-拒绝采样 | 通过概率校正保持目标分布不变 | 第 3 节 |
-| acceptance rate | 接受率 | draft token 通过目标模型核验的平均概率 | 第 4 节 |
-| bonus token | 奖励 token | 草稿全通过后，目标模型顺手产生的额外 token | 第 4 节 |
-| tree attention | 树形注意力 | 共享候选前缀、并行验证多分支的注意力结构 | 第 5 节 |
-| memory-bound | 内存带宽受限 | 耗时主要卡在权重/数据搬运而非乘加峰值 | 第 1、2 节 |
-
-### 下一步线索
-
-下一步只追一条：重读 Leviathan et al.（arXiv:2211.17192）的 Algorithm 1 与 Theorem 3.8，把今天的 accept(x)=min(1,p/q) 和期望 token 数推导逐行对照；随后看 Medusa（arXiv:2401.10774）第 2 节，比较 rejection sampling 与 typical acceptance 究竟在哪一步放弃“输出分布不变”。
+- Leviathan et al., *Fast Inference from Transformers via Speculative Decoding*（arXiv:2211.17192）：对照读 Algorithm 1 与 Theorem 3.8，把 `accept(x) = min(1, p/q)` 和期望 token 数推导逐行过一遍。
+- Cai et al., *Medusa: Simple LLM Inference Acceleration Framework with Multiple Decoding Heads*（arXiv:2401.10774）：重点看第 2 节，对比 rejection sampling 与 typical acceptance 究竟在哪一步放弃了分布等价。
