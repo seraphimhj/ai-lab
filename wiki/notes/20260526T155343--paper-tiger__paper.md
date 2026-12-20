@@ -11,11 +11,11 @@ venue: NeurIPS 2023
 
 > *原文 PDF*：[2305.05065-Recommender-Systems-with-Generative-Retrieval.pdf](file:///Users/nolanhuang/paper_agent/wiki/raw/papers/2305.05065-Recommender-Systems-with-Generative-Retrieval.pdf)
 
-* 一句话
+## 一句话
 
 把 item ID 从 "无意义整数" 换成 "RQ-VAE 量化出的 4 个分层码"，让推荐系统从"在 N 个向量里找最近邻"变成"自回归地把下个 item 的 ID 一码一码生成出来"——内存砍 95%、新 item 不靠双塔也能推。
 
-* 问题：召回阶段的双塔到了瓶颈
+## 问题：召回阶段的双塔到了瓶颈
 
 你打开 Amazon，首页给你推十件商品。后台真实发生的事是这样：你的浏览序列被一个 query encoder 编成 d=128 维向量，全库 2000 万件商品每件都有一个 d=128 的向量预先算好放在内存里——双塔检索就是把你的 query 向量和这 2000 万个 item 向量算内积，TopK 取出来。
 
@@ -31,11 +31,11 @@ YouTube 那篇 deep neural networks for recommender systems（2016）已经把�
 
 那 ID 怎么"长出语义"？答案在 RQ-VAE 那篇论文里早就准备好了。
 
-* 翻译：把每个 item 的 ID 换成 4 个分层码
+## 翻译：把每个 item 的 ID 换成 4 个分层码
 
 锚点：一个具体的商品。比如 Amazon Beauty 里有件商品叫 "Maybelline Color Sensational Lipstick - Red Revival"。它的内容 embedding（用 SentenceT5 编码标题+描述+品牌）是 768 维向量。TIGER 要做的事是：把这个 768 维向量压成 *4 个整数*，比如 (7, 23, 145, 0)——这就是它的 Semantic ID。
 
-** 第一步：内容 → 4 个码
+### 第一步：内容 → 4 个码
 
 你已经在 RQ-VAE 那篇看过这套机制。这里只是把 RQ-VAE 的输入从"图像 patch 的特征向量"换成了"商品文本的 embedding"，编码深度 m=3，每层码本 K=256。
 
@@ -63,7 +63,7 @@ SentenceT5(商品文本)
 
 第 4 个码 c_3 是干嘛的？*处理碰撞*。可能两件商品的内容 embedding 太相似，量化后落到同一个 (c_0,c_1,c_2)——这时候用 c_3 区分：第一个落进来的标 c_3=0，第二个标 c_3=1……这就保证了 ID 的唯一性。每个 item 最终都有 4 个码，前 3 个是语义层级，第 4 个是唯一性补丁。
 
-** 第二步：用户历史 → ID 序列
+### 第二步：用户历史 → ID 序列
 
 你在过去三周点过 5 件商品 (item_1, item_2, item_3, item_4, item_5)。把它们的 Semantic ID 全部展平：
 
@@ -77,7 +77,7 @@ input = [user_id_token,
 
 5 件商品变成 21 个 token 的序列（user token + 5×4）。词表大小是 256×4=1024 个 codeword token + 2000 个用户 token。
 
-** 第三步：seq2seq 自回归生成下一个 item 的 4 码
+### 第三步：seq2seq 自回归生成下一个 item 的 4 码
 
 模型本体是一个标准的 Transformer Encoder-Decoder，4 层 / 6 头 / 64 维，总参数 1300 万。
 
@@ -99,7 +99,7 @@ input -| Encoder (4层)  |--> 上下文表示
 
 推理时用 beam search，把生成的 (c_0,c_1,c_2,c_3) 在反向查找表里映射回真实商品。
 
-** 这是"生成"，不是"匹配"——这一步是认知跳变
+### 这是"生成"，不是"匹配"——这一步是认知跳变
 
 你必须停下来想清楚这件事的诡异之处。
 
@@ -119,7 +119,7 @@ TIGER：把用户历史输入 Transformer，*把下一个 item 的 ID 一码一�
 
 最耐琢磨的是"内存与 N 解耦"——商品库从 1 万扩到 10 亿，*Transformer 参数大小不变*。变的只是反向查找表（ID→item，固定 64bit/item，10 亿 item = 8GB）。这是数量级跃迁。
 
-** 反直觉副发现：Random ID 完全学不会
+### 反直觉副发现：Random ID 完全学不会
 
 论文表 2 这段非常值得记。同样的 Transformer 框架，只换 item ID 的来源：
 
@@ -133,7 +133,7 @@ Random ID 性能崩塌——比 LSH 差三倍，比 RQ-VAE 差近四倍。这告
 
 这个副发现的迁移意义巨大。任何想做生成式检索的工作（搜索、广告、对话推荐），核心问题都不是"用什么生成模型"，而是"item 怎么编 ID"。换 LLaMA 还是换 GPT-4 不重要，**ID encoding 错了就全错**。
 
-** 关键性能数字
+### 关键性能数字
 
 Amazon Beauty（1.2 万 item，22 万用户）：
 
@@ -157,9 +157,9 @@ Cold-start（移除 5% 测试 item 的训练交互后做推荐）：
 - TIGER：1024 × 128 = 13 万参数
 - *节省 95%*
 
-* 核心概念
+## 核心概念
 
-** 1. Semantic ID（分层有意义的离散 ID）
+### 1. Semantic ID（分层有意义的离散 ID）
 
 *一句话*：把 item 从"哑整数"换成"4 个分层码"，前 3 个码是 RQ-VAE 学出的粗到细语义层级，第 4 个码处理碰撞。
 
@@ -167,7 +167,7 @@ Cold-start（移除 5% 测试 item 的训练交互后做推荐）：
 
 *少了它会怎样*：直接退化成 SASRec 那种用 learned embedding 的方式，cold-start 完全没解，扩展性也回到 O(N·d)。Random ID 的灾难性结果（Recall@5 = 0.007）就是答案。
 
-** 2. 生成式检索（Generative Retrieval）
+### 2. 生成式检索（Generative Retrieval）
 
 *一句话*：把"在 N 个向量里找最近邻"换成"自回归地把下一个 item 的 ID 一码一码生成出来"，把检索从"查找"变成"创作"。
 
@@ -175,7 +175,7 @@ Cold-start（移除 5% 测试 item 的训练交互后做推荐）：
 
 *少了它会怎样*：还是双塔检索，内存爆、cold-start 难、ID 哑。生成式让 *embedding 表消失了*——Transformer 的参数本身就是 item 库的隐式索引。
 
-** 3. 第 4 个码：碰撞处理（设计 trick，不是组件）
+### 3. 第 4 个码：碰撞处理（设计 trick，不是组件）
 
 *一句话*：RQ-VAE 量化可能让两件不同 item 落到同一 (c_0,c_1,c_2)，第 4 个码 c_3 用顺序号区分；这是个不起眼的工程 trick，但少了它整个 ID 体系不闭合。
 
@@ -185,7 +185,7 @@ Cold-start（移除 5% 测试 item 的训练交互后做推荐）：
 
 这是个被低估的设计选择——*实操层面"如何让分层 ID 也保唯一"，论文用 4 个 token 优雅解决*。
 
-* 洞见
+## 洞见
 
 **ID 是模型可学的"位置"，不是给定的"标签"**——这是这篇论文最值钱的认知。
 
@@ -200,7 +200,7 @@ TIGER 第一次系统化地把这个假设打破——*ID 是个可学的离散�
 
 带得走的东西：**任何"实体ID + 行为序列建模"的场景**，都该问一遍：能不能让 ID 本身从内容里长出来？这覆盖了搜索（doc ID）、广告（ad ID）、电商（SKU ID）、对话（intent ID）、知识图谱（entity ID）、向量数据库索引（chunk ID）……生成式范式的边界比看上去宽得多。
 
-* 博导审稿
+## 博导审稿
 
 学生递上来这篇论文，我翻完讲：
 
@@ -220,7 +220,7 @@ TIGER 第一次系统化地把这个假设打破——*ID 是个可学的离散�
 
 *判决*：**Strong Accept**。这是范式级工作，不是渐进改进。NeurIPS 2023 收录，截至 2024 年引用 200+ 且增速很快——后续 LCRec、ColaRec、LETTER 等推荐系统工作都基于这套框架展开。Google 自己内部 YouTube / Search 大概率都在试这套。
 
-* 启发：对我（搜索召回）的迁移
+## 启发：对我（搜索召回）的迁移
 
 *迁移*：xsearch 的 Onebox 召回里 doc 是个 doc_id（哑整数）+ dense vector + 倒排 sparse 三元组。直接把 TIGER 这套搬过来：用 RQ-VAE 把 doc 内容（标题+正文+url 特征）量化成 4 个码，让 query 通过 seq2seq 生成 doc 的 Semantic ID。这一步打通后，*整个倒排索引可以重新组织*——前缀匹配变成层级语义匹配，c_0 相同 = 同领域，(c_0,c_1) 相同 = 同主题。
 
@@ -234,7 +234,7 @@ TIGER 第一次系统化地把这个假设打破——*ID 是个可学的离散�
 
 *反转*：我现在做 query→doc 召回的默认假设是"query 算 embedding，去全库查 ANN"。RQ-VAE + TIGER 颠倒了这个：*query 直接生成 doc 的 ID*。该停下：把召回当查找的本能。该开始：探索把召回当 sequence-to-sequence 生成的可能性。这意味着 Transformer 模型本身要持有"全库 doc 的隐式索引"——这对模型容量、训练数据量、负采样策略都是新挑战。
 
-* 红线扫描
+## 红线扫描
 
 - 口语？✓ "你打开 Amazon"、"你必须停下来想清楚"
 - 零术语？基础术语（双塔、ANN、cold-start）首次出现都做了一句话翻译；高级术语（NDCG）紧跟解释
