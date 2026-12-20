@@ -1,7 +1,7 @@
 ---
 title: ColBERT — Late Interaction 检索
 created: 2026-05-10
-updated: 2026-08-18
+updated: 2026-12-20
 type: concept
 tags: [retrieval, embedding, efficiency]
 sources: [raw/papers/2004.12832-ColBERT-Efficient-and-Effective-Passage-Search-via-Contextualized-Late-Interacti.html]
@@ -157,6 +157,9 @@ Self-RAG/CRAG    retriever 漏掉证据      看设计：ISSUP 只在召回集�
 - [[retrieval-augmented-generation]] — ColBERT 作为 RAG 检索器
 - [[self-rag]] — 同一副 propose-verify 骨架的检索控制流一端（核验器「规则 vs 模型」轴）；CRAG 的网络补检三态是检索侧唯一的「回源头」通道
 - [[llm-inference-serving]] — 投机解码 draft→target 是 propose-verify 的无损一端，其核验器能回到 target 分布这个源头
+- [[colbert]] — 基于 BERT 与 MaxSim 的延迟交互多向量检索模型本体
+- [[muvera-fde]] — 用固定维编码将多向量 MaxSim 编译回单向量 MIPS 索引的代理召回算法
+- [[cross-encoder-reranking]] — 位于 ColBERT 之后的更晚交互精排层，精度更高但无法全库预计算
 
 ## 伴读来源
 

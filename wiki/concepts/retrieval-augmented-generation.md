@@ -1,7 +1,7 @@
 ---
 title: RAG — 检索增强生成
 created: 2026-05-10
-updated: 2026-07-29
+updated: 2026-12-20
 type: concept
 tags: [retrieval, generation, agent]
 sources: [raw/papers/2005.11401-Retrieval-Augmented-Generation-for-Knowledge-Intensive-NLP-Tasks.html, raw/papers/2002.08909-REALM-Retrieval-Augmented-Language-Model-Pre-Training.html, raw/papers/2112.04426-Improving-language-models-by-retrieving-from-trillions-of-to.html]
@@ -104,3 +104,8 @@ Hybrid 与多阶段（召回→重排）本质就是在这条谱上做混搭：�
 - [[colbert-retrieval]] — Late Interaction 检索方法
 - [[text-embedding]] — 文本向量化的基础
 - [[long-context-extension]] — 长上下文 vs RAG 的 trade-off
+- [[hybrid-retrieval-rrf]] — 用倒数排名融合并联稀疏与稠密两路召回的混合检索范式
+- [[cross-encoder-reranking]] — 召回后的全交互精排阶段，提供最高相关性精度上限
+- [[rag-evaluation]] — 分离评估检索召回与生成忠实度的 RAG 端到端评测体系
+- [[splade]] — 借助 MLM head 实现词汇扩展的学习型稀疏检索模型
+- [[colbert]] — 保留 token 级向量、以 MaxSim 实现延迟交互的检索架构

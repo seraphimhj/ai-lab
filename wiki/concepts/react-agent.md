@@ -1,7 +1,7 @@
 ---
 title: ReAct — 推理与行动结合
 created: 2026-05-10
-updated: 2026-07-30
+updated: 2026-12-20
 type: concept
 tags: [agent, reasoning, tool-use]
 sources: [raw/papers/2210.03629-ReAct-Synergizing-Reasoning-and-Acting-in-Language-Models.html, raw/articles/llm-agent-core-principles-2026.html]
@@ -138,6 +138,10 @@ Agent context 压缩  单条未验证假设 / 失败码 / 越权动作 → 被�
 - [[context-engineering]] — Agent 循环本质是不断往上下文追加内容
 - [[mcp-model-context-protocol]] — Agent 工具层的标准化接口
 - [[agent-skills]] — Agent 的可复用操作文档
+- [[agent-reliability-pass-k]] — 衡量 Agent 多轮重复执行稳定性的 pass^k 可靠性框架
+- [[tau-bench]] — 评估工具交互与规则遵循能力的多轮 Agent 基准
+- [[exposure-bias-dagger]] — 序列决策中训练/执行分布偏移与误差累积的经典机制及修正思路
+- [[grok-build]] — 实践两阶段 compaction 与上下文治理的生产级 Coding Agent 架构
 
 ## 伴读来源
 

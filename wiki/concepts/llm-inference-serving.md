@@ -1,7 +1,7 @@
 ---
 title: LLM 推理服务优化——显存/延迟/吞吐三本账
 created: 2026-07-24
-updated: 2026-08-16
+updated: 2026-12-20
 type: concept
 tags: [inference, optimization, infra, llm]
 sources: []
@@ -91,6 +91,12 @@ memory capacity  ×  iterations per request  ×  useful slots per iteration
 - [[context-engineering]] — 「容量有限时何时释放、由谁补位」在 Agent 上下文侧的同构问题（batch slot ↔ context window）
 - [[react-agent]] — 上同构的另一端：iteration-level eviction ↔ 记忆环 compaction
 - [[self-rag]] — 投机解码的「便宜提议 + 核验」骨架在检索控制流的同构（精确核验器 vs 概率核验器）
+- [[kv-cache-paged-attention]] — 显存账核心：以分页块表消除 KV cache 预留与外部碎片
+- [[speculative-decoding]] — 延迟账核心：draft 提议 + target 并行核验的无损加速机制
+- [[continuous-batching]] — 吞吐账核心：iteration-level 调度与动态准入，消除队头阻塞
+- [[prefix-caching]] — 跨请求复用共享前缀的 KV cache，减少重复 prefill 计算
+- [[chunked-prefill]] — 将长 prompt prefill 切块与 decode 混排，兼顾吞吐与 ITL 延迟
+- [[vllm]] — 率先落地 PagedAttention 与连续批处理的代表性开源推理引擎
 
 ## 伴读来源
 

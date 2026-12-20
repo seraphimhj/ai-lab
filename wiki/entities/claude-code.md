@@ -1,7 +1,7 @@
 ---
 title: Claude Code
 created: 2026-05-05
-updated: 2026-05-05
+updated: 2026-12-20
 type: entity
 tags: [company, open-source, agent, llm]
 sources: [raw/articles/claude-code-harness-architecture-2026.md]
@@ -47,3 +47,9 @@ Anthropic 推出的 AI Coding Agent，基于终端运行，不仅是编码工具
 - `main.tsx` — 入口路由分发
 - CLAUDE.md — 项目级指令配置
 - `bootstrap/state` — 全局会话态管理
+
+## 相关概念与实体
+
+- [[grok-build]] — 另一代表性生产级 Coding Agent 架构，可与 Claude Code 在 compaction 与循环治理上对照
+- [[context-engineering]] — 决定 Claude Code 长会话表现的核心工程范式（写权限闸门、压缩与故障域隔离）
+- [[agent-reliability-pass-k]] — 衡量 Coding Agent 多轮执行稳定性的 pass^k 可靠性指标

@@ -1,7 +1,7 @@
 ---
 title: DPR — 密集段落检索
 created: 2026-05-10
-updated: 2026-07-27
+updated: 2026-12-20
 type: concept
 tags: [retrieval, embedding, efficiency]
 sources: [raw/papers/2004.04906-Dense-Passage-Retrieval-for-Open-Domain-Question-Answering.html]
@@ -125,6 +125,10 @@ DPR 是 [[retrieval-augmented-generation]] 的核心检索组件，被广泛应�
 - [[benchmark-evaluation]] — 「过早聚合抹掉少数信号」病灶的评测端同构版本
 - [[self-rag]] — 结合检索和生成的方法
 - [[in-context-learning]] — DPR 通过 few-shot 示例训练双编码器
+- [[infonce-contrastive-learning]] — DPR 双编码器训练所用的对比损失骨架
+- [[hard-negatives-mining]] — 挖掘高困惑度难负样本以锐化向量判别边界的关键技术
+- [[hybrid-retrieval-rrf]] — 将稠密召回与稀疏召回融合以弥补实体 mismatch 的方案
+- [[cross-encoder-reranking]] — 接在 DPR 粗召回之后补足细粒度交互的精排阶段
 
 ## 伴读回流
 

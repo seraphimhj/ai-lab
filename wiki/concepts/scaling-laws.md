@@ -1,7 +1,7 @@
 ---
 title: 缩放定律
 created: 2026-05-10
-updated: 2026-08-07
+updated: 2026-12-20
 type: concept
 tags: [scaling, training, fundamentals]
 sources: [raw/papers/2001.08361-Scaling-Laws-Neural-Language-Models.html, raw/papers/2203.15556-Chinchilla-Training-Compute-Optimal-LLMs.html, raw/papers/2304.01373-Pythia-A-Suite-for-Analyzing-Large-Language-Models-Across-Tr.html]
@@ -100,3 +100,5 @@ DeepMind 修正了 Kaplan 的结论：
 - [[llm-inference-serving]] — 全生命周期最优要接到推理三本账（训练算力最优只顺手改善它）
 - [[benchmark-evaluation]] — 数据环节的错误配置会经语料污染在评测端被伪装成进步
 - [[retrieval-augmented-generation]] — 「token 数 D≈有效信息」与「召回 k≈有效证据」是同一种代理量近似
+- [[chinchilla]] — 提出计算最优参数/数据比例（约 20:1）并重构算力分配观的代表模型
+- [[data-mixture-doremi]] — 固定算力下优化多领域预训练数据配比、提升有效数据效率的方法

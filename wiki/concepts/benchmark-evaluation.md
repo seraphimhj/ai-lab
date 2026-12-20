@@ -1,7 +1,7 @@
 ---
 title: 模型评估——benchmark 作为估计器与它的三种失效
 created: 2026-07-25
-updated: 2026-08-12
+updated: 2026-12-20
 type: concept
 tags: [benchmark, alignment, llm]
 sources: []
@@ -117,6 +117,11 @@ LLM-as-judge / RLAIF 第一次大规模让一个**会学习、有偏好、可被
 - [[constitutional-ai]] — 从原则生成逐样本 AI 偏好的 RLAIF 范式
 - [[probability-calibration]] — 分数语义维：区分/校准/决策效用三分与 proper scoring rule，本页缺席的「分数是排序还是概率」
 - [[scaling-laws]] — 评测与 scaling 都要问「这个数在估计哪个分布上的什么量」
+- [[llm-as-judge]] — 用大模型充当自动评委的评测范式，以及共盲、迎合与自证风险
+- [[rag-evaluation]] — 拆解检索质量与生成忠实度的 RAG 专项评测框架
+- [[agent-reliability-pass-k]] — 以 pass^k 度量多步 Agent 多次运行一致性的可靠性指标
+- [[tau-bench]] — 面向工具调用与政策遵循的交互式 Agent 评测基准
+- [[importance-sampling]] — 在分布偏移下通过重加权做离策略风险估计的统计方法
 
 ## 伴读来源
 
