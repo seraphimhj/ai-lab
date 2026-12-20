@@ -1,7 +1,7 @@
 ---
 title: BERT
 created: 2026-05-10
-updated: 2026-05-10
+updated: 2026-12-20
 type: entity
 tags: [model, architecture, nlp, deeplearning]
 sources: [raw/papers/1810.04805-BERT-Pre-training-Deep-Bidirectional-Transformers.html]
@@ -47,3 +47,9 @@ BERT 开启了 "预训练 + 微调" 的 NLP 范式，深刻影响了后续所有
 - 预训练与微调之间的 MLM 遮蔽不匹配
 - NSP 任务的有效性受到后续研究质疑
 - 与自回归模型相比，生成能力较弱
+
+## 相关概念与实体
+
+- [[splade]] — 复用 BERT 的 MLM head 将文本映射为词表稀疏权重的学习型稀疏检索模型
+- [[colbert]] — 基于 BERT 编码 token 级向量并做 MaxSim 延迟交互的检索架构
+- [[cross-encoder-reranking]] — 以 BERT 联合编码 query-doc 对实现全交互精排的代表范式

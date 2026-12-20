@@ -1,229 +1,156 @@
-# 伴读：为什么生成比训练慢——KV cache 的内存账与 PagedAttention
+# 为什么生成比训练慢：KV cache 的内存账与 PagedAttention
 
-> 本次命中薄弱点：**retrieval 以外的空缺·推理系统**；目标是把“自回归为何慢、KV cache 为何吃显存、PagedAttention 究竟省了什么”连成一条因果链。
+> 脉络：推理系统专题；把“自回归 decode 为何慢 → [[kv-cache-paged-attention|KV cache]] 为何吃光显存 → PagedAttention 究竟省了什么 → 吞吐如何上来”串成一条因果链。
+> 参考：Kwon et al., *Efficient Memory Management for Large Language Model Serving with PagedAttention*, SOSP 2023, arXiv:2309.06180。
 
-材料：Kwon et al., *Efficient Memory Management for Large Language Model Serving with PagedAttention*, SOSP 2023, arXiv:2309.06180。
+线上部署大模型时，最直观的困惑往往是：明明推理只做前向传播、不用算梯度，为什么按 token 吞吐算，生成阶段（decode）反而很难把 GPU 算力吃满？更反直觉的是，我们明明加了 KV cache 避免重复计算，结果显存却先被 KV cache 撑爆，batch 根本开不大。
 
-## 全局地图
-
-### 一句话摘要
-
-生成慢的根因不是“模型又算了一遍全文”，而是每次只生成一个 token、却要搬运庞大的权重和不断增长的 KV cache；PagedAttention 不压缩真正需要的 KV，而是用分页按需分配、消灭预留与碎片，让显存能容纳更大的动态 batch，从而摊薄每个 token 的搬运成本。
-
-### 结构地图
+**核心结论**：decode 慢不是因为“重算了全文”，而是因为每步只产出一个 token，却必须把庞大的模型权重和不断膨胀的历史 KV cache 从显存搬一遍——这是典型的 **memory-bound**。想靠 dynamic batching 摊薄权重搬运，又会被传统连续预分配造成的 60%–80% KV 显存浪费卡死。**PagedAttention 并没有把单个有效 token 的 KV 变小，而是借用操作系统的分页机制消灭预留与碎片，让同等显存装下更大的 batch，最终换来吞吐提升。**
 
 ```text
-训练 / prefill：整段 token 可并行
-        |
-        v
-大矩阵乘大矩阵 -> 计算密集 -> GPU 较容易吃满
+训练 / prefill：整段 token 并行 → 大矩阵乘大矩阵 → compute-bound（GPU 易吃满）
 
-decode：下一个 token 依赖上一个 token
-        |
-        v
-每步只处理少量 token -> 反复读权重和历史 KV -> 内存带宽受限
-        |
-        v
-想靠 dynamic batching 摊薄权重搬运
-        |
-        v
-batch 上限又被 KV cache 显存和碎片卡住
-        |
-        v
-PagedAttention：固定大小 block + 按需分配 + 非连续物理存储
-        |
-        v
-同样显存装入更多有效 token 状态 -> 更大 batch -> 更高吞吐
+decode：逐 token 串行依赖
+  → 每步只算极少新 token，却要反复搬运权重 + 全量历史 KV → memory-bound
+  → 想用 dynamic batching 摊薄权重搬运
+  → batch 上限被 KV cache 显存和碎片卡死
+  → PagedAttention：固定 block + 按需分配 + 非连续物理存储
+  → 同等显存装入更多请求 → 更大 batch → 更高吞吐
 ```
 
-### 段落分类概览（Agent 判断，可覆盖）
+---
 
-- [骨] 自回归 decode 为什么是 memory-bound
-- [肌] 一笔 70B 模型的 KV cache 显存账
-- [骨] 旧式连续预分配的三种浪费
-- [骨] PagedAttention 的分页解法
-- [肌] 论文结果与适用边界
-- [骨] 从单请求延迟到服务吞吐的闭环
+## 一、先校正说法：不是“训练快”，而是 decode 吃不满算力
 
-## 第一段 [骨]：先校正问题——不是“训练一定比生成快”
+单论绝对耗时，一次训练当然比生成一个 token 贵得多。工程上说“生成比训练慢”，特指**单位 token 吞吐下，尤其小 batch 时，decode 远不如训练或 prompt prefill 容易榨满 GPU FLOPS**。
 
-严格说，训练一次当然比生成一个 token 贵得多。这里所谓“生成比训练慢”，指的是：**按 token 吞吐看，尤其 batch 较小时，decode 阶段远没有训练或 prompt prefill 那么容易榨满 GPU。**
+- **训练与 prefill**：整段序列的所有位置已知，可以一次性并行计算，核心是大规模 GEMM（矩阵-矩阵乘），算术强度高，能把显存搬运时间盖住。
+- **decode**：第 `t+1` 个 token 必须等第 `t` 个 token 出来才能算，每步对每条请求只新增 1 个 token，计算退化成很“瘦”的矩阵-向量乘。GPU 每步仍要把整个模型权重和此前所有 token 的 KV cache 从 HBM 读进片上，却只产出极少计算量，算力单元大部分时间在等数据喂进来。
 
-训练时，一段序列的所有位置已知，可以同时计算；prefill 也一样，整段 prompt 可以并行。它们主要做大规模矩阵-矩阵乘法，单位时间有大量算术可覆盖数据搬运。
+> “This sequential generation process makes the workload memory-bound, underutilizing the computation power of GPUs.”
 
-decode 不同。第 t+1 个 token 必须等第 t 个 token 出来，每一步往往只新增一个 token。计算退化为更“瘦”的矩阵运算：GPU 每一步仍要读取大部分模型权重，还要访问此前所有 token 的 KV cache，却只产出很少的新工作。因此论文说：
+那为什么加了 KV cache 反而成了瓶颈？因为 KV cache 本质上是经典的**空间换计算**：没有它，第 `t` 步得重算前 `t` 个 token 的 K、V；有了它，每步只算新 token 的 K、V，但代价是必须把全部历史 K、V 留在显存里，并且每生成一步都要重新读一遍。它把“重复算”换成了“持续占显存 + 持续搬数据”。
 
-> **Original:** “This sequential generation process makes the workload memory-bound, underutilizing the computation power of GPUs.”
->
-> **直译（信）：** 这种顺序生成过程使工作负载受内存限制，无法充分利用 GPU 的计算能力。
->
-> **意译（达）：** decode 的瓶颈常常不是算不动，而是数据喂不够快；算力在等显存搬数据。
+---
 
-**结构标注：** 这是全文的第一根骨头：顺序依赖导致低并行度，低并行度把瓶颈从 FLOPS 推向内存带宽。
+## 二、算一笔 70B 模型的 KV cache 显存账
 
-### 碰撞 1
-
-先停一下：如果 KV cache 能避免重复计算，为什么它反而成了瓶颈？
-
-答案不是“缓存无用”，而是一个经典交换：**用空间换计算。** 没有 KV cache，第 t 步会重新计算前 t 个 token 的 K、V，计算量随上下文反复累积；有 KV cache，只算新 token 的 K、V，但必须保存并读取全部历史状态。它把“重复算”的问题，换成了“持续占显存、持续搬数据”的问题。
-
-## 第二段 [肌]：70B 模型的一条请求，到底吃多少 KV cache？
-
-以常见的 Llama 2 70B 架构作说明，假设：
-
-- 80 层
-- 8 个 KV heads（使用 GQA；注意不是 64 个 query heads）
-- 每个 head 维度 128
-- K、V 各一份
-- FP16/BF16，每个元素 2 bytes
-
-每个 token 的 KV cache：
+以常见的 [[llama|Llama]] 2 70B 架构为例（80 层、8 个 KV heads 用了 GQA、每个 head 维度 128、K 和 V 各一份、FP16/BF16 每元素 2 bytes）：
 
 ```text
-2 (K 和 V)
-x 80 (层)
-x 8 (KV heads)
-x 128 (head dim)
-x 2 bytes
-= 327,680 bytes
-= 320 KiB / token
+单 token KV cache
+= 2 (K/V) × 80 (层) × 8 (KV heads) × 128 (head dim) × 2 bytes
+= 327,680 bytes = 320 KiB / token
 ```
 
-于是，单条序列仅 KV cache 就是：
+单条请求的 KV cache 占用随总长度（prompt + 已生成 output）线性增长：
 
-| 总序列长度 | KV cache |
+| 总序列长度 | 单请求 KV cache |
 |---:|---:|
 | 4,096 tokens | 1.25 GiB |
 | 8,192 tokens | 2.50 GiB |
 | 32,768 tokens | 10.00 GiB |
 
-这里的“总序列长度”包括 prompt 和已经生成的 output。它还没算模型权重、临时 activation、CUDA workspace 等。70B 权重若全用 FP16/BF16，单是参数约 130.4 GiB，通常必须做 tensor parallel 分摊到多张 GPU；KV cache 也会随注意力头分片，但**集群总账不会消失**。
+这还没算权重（70B FP16/BF16 约 130.4 GiB）、临时 activation 和 CUDA workspace。即使用 tensor parallel 把权重和 KV 按注意力头切到多卡上，**集群总显存账不会凭空消失**。
 
-论文原例是没有 GQA 的 OPT-13B：每 token KV 高达 800 KB，2048 tokens 的一条请求可占约 1.6 GB。这个对比很重要：**KV 大小由层数、KV head 数、head dim 和精度决定，不是只看“70B/13B”参数量。** GQA/MQA 正是在推理侧大幅减 KV 的架构设计。
+对比论文里的 OPT-13B（没有 GQA）：虽然参数量小得多，但单 token KV 高达 800 KB，2048 tokens 一条请求就要 1.6 GB。**KV 大小由层数、KV head 数、head dim 和精度共同决定，不能只看参数规模**——这也是 GQA/MQA 成为现代大模型标配的原因。
 
-**结构标注：** 这段把抽象的“显存瓶颈”变成可核算的容量约束。
+---
 
-## 第三段 [骨]：旧系统浪费的 60%-80%，浪费在哪里？
+## 三、旧系统浪费掉的 60%–80% 显存去哪了？
 
-旧式 serving 系统为了让普通深度学习 kernel 看到连续 tensor，常为每个请求预先申请一整块连续空间，大小按最大可能长度估计。但 output 多长事前未知，于是出现三类损失：
+普通深度学习算子习惯读写连续 tensor，所以旧式 serving 系统会按最大可能长度，给每条请求预先划出一整块连续显存。但生成长度事前根本不知道，于是出现三类浪费：
 
 ```text
-一块预分配的连续 KV 空间
-
-[已经写入的 token][未来可能写入][最终永远用不到][空洞]
-       有效             reservation     内部碎片      外部碎片
+一块预分配的连续 KV 空间：
+[已写入的 token][未来可能写入][最终永远用不到][空洞]
+     有效          reservation    内部碎片     外部碎片
 ```
 
-1. **Reservation（预留）**：未来也许会用，但当前别的请求不能用。
-2. **Internal fragmentation（内部碎片）**：按最大长度申请，实际提前结束，尾部永远不用。
-3. **External fragmentation（外部碎片）**：总空闲显存也许够，但被切成不连续小洞，塞不下一条新的连续大块。
+1. **Reservation（预留浪费）**：给未来可能生成的 token 留着坑，当前别的请求用不了。
+2. **Internal fragmentation（内部碎片）**：按最大长度申请，实际提前结束，尾部永远空着。
+3. **External fragmentation（外部碎片）**：空闲显存总量够，但被切碎成不连续的小洞，塞不进新的大连续块。
 
-> **Original:** “Our profiling results in Fig. 2 show that only 20.4% - 38.2% of the KV cache memory is used to store the actual token states in the existing systems.”
->
-> **直译（信）：** 图 2 的 profiling 表明，在现有系统中，只有 20.4%-38.2% 的 KV cache 内存真正用于保存 token 状态。
->
-> **意译（达）：** 所谓浪费 60%-80%，不是 KV 内容本身有这么多重复，而是分配方式让大部分容量处于“占着却没装有效 token”的状态。
+论文 profiling 显示，旧系统中只有 **20.4%–38.2%** 的 KV cache 显存真正存了有效 token 状态，其余 60%–80% 全耗在分配方式上。
 
-**结构标注：** 这是问题定义，也是理解 PagedAttention 的关键边界：它主要解决 allocator/layout 的浪费，不是把每个有效 token 的 320 KiB 神奇压没。
+有人会问：既然碎片多，定期做一次内存整理（compaction）不行吗？不行。KV cache 体积太大，在线搬动会制造昂贵的拷贝开销和延迟毛刺；更致命的是，**整理解决不了“为未知的未来长度提前占位”**。病根不在房间乱，而在租房制度错了——不该让每个请求一进门就包下一整层。
 
-### 碰撞 2
+---
 
-最容易产生的误解是：“既然碎片这么严重，做一次内存整理不就行了？”
+## 四、PagedAttention：把操作系统分页搬进 KV cache
 
-论文的回答是，KV cache 本身很大，在线服务中搬动这些块会制造昂贵的数据复制和延迟尖峰；更重要的是，整理也解决不了“为了未知的未来长度而提前占位”。所以问题不是偶尔把房间收拾整齐，而是租房制度错了：**不该让每个请求一开始就包下一整层。**
-
-## 第四段 [骨]：PagedAttention 做的事，和操作系统分页是同一个形状
-
-PagedAttention 把一条序列的 KV cache 切成固定 token 数的逻辑块，并允许这些逻辑上连续的块散落在物理显存各处。每条序列维护一张 block table，把逻辑块号映射到物理块号。
+PagedAttention 的核心设计只有一句话：**解除“逻辑连续”与“物理连续”的绑定**。它把每条序列的 KV cache 切成固定 token 数的逻辑块（block），允许它们散落在物理显存任意位置，用每条请求各自的 block table 做地址映射：
 
 ```text
 请求看到的逻辑 KV：  [L0] [L1] [L2] [L3]
-                         |    |    |    |
-block table              v    v    v    v
-GPU 物理显存：         [P7] [P1] [P8] [P3]
-
-逻辑连续，不要求物理连续。
+                       │    │    │    │
+block table            ▼    ▼    ▼    ▼
+GPU 物理显存：        [P7] [P1] [P8] [P3]
 ```
 
-> **Original:** “One can think of blocks as pages, tokens as bytes, and requests as processes.”
->
-> **直译（信）：** 可以把块看作页，把 token 看作字节，把请求看作进程。
->
-> **意译（达）：** vLLM 把操作系统早已解决的“每个进程以为自己拥有连续内存”搬到了 KV cache：请求拥有连续的逻辑上下文，底层只在需要时找任意空闲物理块。
+就像论文说的：“One can think of blocks as pages, tokens as bytes, and requests as processes.” 这一步直接带来四个收益：
 
-这带来四件事：
+1. **按需分配**：生成满一个 block 再申请下一个，彻底干掉预留浪费。
+2. **消灭外部碎片**：物理 block 等大，任何空闲块都能直接复用。
+3. **压低内部碎片**：每条序列最多只浪费最后一个没填满的 block。
+4. **天然支持共享**：并行采样、beam search 或共享 system prompt 时，多条逻辑块可以直接指向同一物理块，真正分叉写入时再触发 **copy-on-write**。
 
-1. **按需增长**：生成到新 block 时才申请，不为未知 output 提前包场。
-2. **消灭外部碎片**：物理块等大，任意空闲块都可复用。
-3. **压低内部碎片**：只有每条序列最后一个未填满 block 可能浪费。
-4. **允许共享**：并行采样、beam search 或共同前缀可让多个逻辑块映射到同一物理块；发生分叉时再 copy-on-write。
+代价也很明确：多了间接寻址、block table 管理和定制化的 attention kernel。它不是免费午餐，而是用一层轻量索引换回显存利用率。
 
-需要付出的代价是间接寻址、block table 管理，以及专门的 attention kernel。PagedAttention 不是“免费午餐”，而是用一层地址映射换回显存利用率。
+> **顺手区分一个容易混淆的概念**：[[retrieval-augmented-generation|RAG]] 里的 chunking 和 PagedAttention 的 blocking 看起来都是“切块 + 索引”，但目标完全相反——chunking 是为了**语义选择**（问“哪些块相关”），blocking 是为了**物理分配**（问“这些块放哪儿”）。
 
-**结构标注：** 这是论文的核心机制：解除“逻辑连续 = 物理连续”的错误绑定。
+---
 
-### 旁逸：这和 RAG 的 chunking 相似，但目标相反
+## 五、从“省显存”到“提吞吐”的闭环与边界
 
-两者都把连续对象切成固定/有限粒度的块，再用索引恢复关系；但 RAG chunking 是为了**语义选择**，PagedAttention blocking 是为了**物理分配**。前者问“哪些块相关”，后者问“这些块放哪儿”。不要因为表面都有 block 就混成同一类问题。
-
-## 第五段 [肌]：它如何变成吞吐，而不只是“省显存”？
-
-真正的闭环是：
+PagedAttention 的收益最终这样兑现到线上指标：
 
 ```text
-更少 KV 浪费
-  -> 同一时刻容纳更多请求
-  -> dynamic batch 更大
-  -> 一次读取模型权重，可服务更多 token
-  -> 每个 token 分摊到的权重搬运成本下降
-  -> 吞吐上升
+KV 浪费骤降（有效占比从 20.4%–38.2% 提到 ~96.3%）
+  → 同等显存容纳更多并发请求
+  → dynamic/continuous batch 显著扩大
+  → 一次搬运模型权重可以同时服务更多 token
+  → 单 token 分摊的权重搬运成本下降 → 吞吐上升
 ```
 
-论文实验中，旧系统实际 token states 只占 KV 区的 20.4%-38.2%，vLLM 图示达到 96.3%；在相近延迟下，论文报告 vLLM 相对当时的 FasterTransformer 和 Orca 提升 2-4 倍吞吐。在不同数据、模型和基线配置下提升幅度不同，长序列、大模型及复杂 decoding 通常获益更明显。
+在论文的实验条件下，[[vllm|vLLM]] 在相近延迟下相对当时的 FasterTransformer 和 Orca 取得 **2–4 倍吞吐提升**，尤其在长序列、大模型和复杂 decoding 场景下收益更突出。
 
-注意两个限定：
+但有两个硬边界必须记牢：
 
-- **它主要改善服务吞吐，不保证单条、batch=1 请求的每 token 延迟同比下降。** batch 很小时，分页省出的容量没有转化成并发，收益可能有限。
-- **它不改变自回归的串行依赖。** 下一个 token 仍要等上一个；它优化的是“如何管理历史状态并扩大有效 batch”，不是把 decode 变成训练式全并行。
+1. **它主要提吞吐，不保证 batch=1 的单请求延迟下降**：并发低时，省出来的显存转化不成更大的 batch，甚至可能略受间接寻址开销拖累。
+2. **它没有打破自回归的串行依赖**：下一个 token 依然要等上一个；它优化的是历史状态管理与并发密度，而不是把 decode 变成训练式全并行。
 
-**结构标注：** 这段完成从内存分配到线上指标的因果闭环。
+**压力测试**：既然现代模型都上了 GQA（70B 在 4K 上下文单请求只需 1.25 GiB），PagedAttention 还有那么关键吗？
+GQA 确实砍掉了单 token 有效状态的大头，但它没改变三件事：高并发下 1.25 GiB 会线性放大；上下文拉到 32K 又会再涨 8 倍；output 长度依然不可预知，预留与碎片照样存在。不过这个反驳也有价值——**如果业务是短上下文、低并发、KV [[model-quantization|量化]]充分且显存富余，系统会从 memory-bound 退回 compute-bound，PagedAttention 的边际收益自然会变小**（论文自己也观察到了这一点）。
 
-## 压力测试
+---
 
-有人反驳：“现代模型已经用了 GQA，70B 在 4K 上每条只要 1.25 GiB KV；PagedAttention 还有那么重要吗？”
+## 六、一套通用的推理优化诊断框架
 
-这个反驳只打掉了“每个有效 token 太贵”的一部分，却没打掉三件事：
-
-1. 并发请求数会把 1.25 GiB 线性放大；
-2. 上下文从 4K 到 32K，单请求 KV 又放大 8 倍；
-3. output 长度仍未知，连续预留和碎片问题仍在。
-
-但反驳也提醒我们：当场景是短上下文、低并发、KV 量化充分、显存富余时，系统可能从 memory-bound 转为 compute-bound，PagedAttention 的边际收益会下降。论文自己也观察到：短序列且 KV 空间充裕时，优势不那么明显。
-
-## 今日带走的判断框架
-
-以后看到任何推理优化，不要只问“省了多少显存”，而要依次问：
+以后看到任何推理优化方案，别只问“省了多少显存”，按下面四类对号入座，再看它最终改善哪个指标：
 
 ```text
 它减少的是：
-  A. 有效状态本身？        例如 GQA、KV quantization
-  B. 无效分配与碎片？      例如 PagedAttention
-  C. 重复计算或重复存储？  例如 prefix caching、copy-on-write
-  D. 权重搬运的摊销成本？  例如 continuous batching
+  A. 有效状态本身？        → GQA、MQA、KV quantization
+  B. 无效分配与碎片？      → PagedAttention
+  C. 重复计算或重复存储？  → prefix caching、copy-on-write
+  D. 权重搬运的摊销成本？  → continuous batching
 
-最后，它改善的是：
-  单请求延迟 / 首 token 延迟 / 每 token 延迟 / 吞吐 / 成本
+最终改善的指标：
+  TTFT（首 token 延迟）/ TPOT（每 token 延迟）/ 吞吐 / 单位成本
 ```
 
-PagedAttention 的主答案是 B，并通过更大 batch 间接改善 D，最终主要推高吞吐。
+PagedAttention 的主战场是 **B**，并通过撑大 batch 间接拉动 **D**，最终落脚在**吞吐**。
 
-## 留给你的一个问题
+---
 
-如果线上目标从“最大吞吐”改成“严格限制 P99 延迟”，你还会尽可能把 batch 做大吗？PagedAttention 释放出的显存，应该全部拿去装更多请求，还是应留作调度余量？
+## 延伸思考
 
-这道题把显存管理重新接回端到端闭环：**局部资源利用率最高，不等于线上目标最优。**
+如果线上 SLO 从“最大吞吐”改成“严格卡住 P99 延迟”，你还会把 PagedAttention 释放出的显存全拿去塞更多请求吗，还是应该留一部分作调度余量？局部资源利用率拉满，并不等价于端到端服务目标最优。
 
-## 术语表
+---
+
+## 术语速查
 
 | 英文 | 中文 | 本文含义 |
 |---|---|---|
@@ -239,4 +166,4 @@ PagedAttention 的主答案是 B，并通过更大 batch 间接改善 D，最终
 
 ## 下一步线索
 
-继续读原论文第 4.2-4.5 节：重点看 block table、copy-on-write，以及显存不足时 swapping 与 recomputation 两种抢占恢复策略。阅读时只追一个问题：**分页解决了“放哪里”，调度器又如何决定“谁先留在 GPU 上”？**
+继续读原论文第 4.2–4.5 节，重点看 block table、copy-on-write，以及显存打满时 **swapping** 与 **recomputation** 两种抢占恢复策略。读的时候只盯一个问题：**分页解决了“放哪里”，调度器又如何决定“谁先留在 GPU 上”？**

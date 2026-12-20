@@ -1,7 +1,7 @@
 ---
 title: Sparse Retrieval
 created: 2026-05-14
-updated: 2026-08-19
+updated: 2026-12-20
 type: concept
 tags: [retrieval, embedding, nlp, rag]
 sources: [raw/papers/2109.10086-SPLADE-v2-Sparse-Lexical-and-Expansion-Model-for-Information-Retrieval.html]
@@ -140,3 +140,9 @@ FLOPS 正则把「少扫 posting list」写进训练，但线上真正决定延�
 - [[2026-07-25-aggregation-erases-minority-signals]] — 「过早聚合抹掉少数信号」这根轴，稀疏词表维=给否决型信号留独立账目
 - [[2026-07-23-speculative-decoding-latency]] — propose-verify 骨架与「核验器能否回到源头」轴的来源，稀疏检索=检索级联里的第一级提议器、漏检永久丢失
 - [[2026-07-24-late-interaction-muvera]] — 检索级联的召回天花板（提议器 recall@K 封顶精度），混合检索=并联盲区互补的两台提议器把天花板顶上去
+
+## 相关概念与实体
+
+- [[splade]] — 结合 BERT MLM head 与 FLOPS 正则化的学习型稀疏检索代表模型
+- [[hybrid-retrieval-rrf]] — 并联稀疏与稠密两路互补提议器、用 RRF 抬高召回天花板的融合方法
+- [[hard-negatives-mining]] — 稀疏与稠密检索器蒸馏/对比训练中提升排序区分度的难负例挖掘技术

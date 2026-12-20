@@ -1,7 +1,7 @@
 ---
 title: 上下文工程（Context Engineering）
 created: 2026-05-14
-updated: 2026-08-17
+updated: 2026-12-20
 type: concept
 tags: [agentic, reasoning, tutorial]
 sources: [raw/articles/llm-agent-core-principles-2026.md]
@@ -111,6 +111,9 @@ compaction   <-> log compaction / checkpoint
 - [[react-agent]]：ReAct 循环中每一步都在往上下文追加内容
 - [[tool-use]]：工具描述和调用结果都占用上下文空间
 - [[agent-skills]]：Skills 文档需要按需加载到上下文中（渐进式披露）
+- [[grok-build]]：采用两阶段异步 compaction 与前缀指纹失效机制的生产级 Coding Agent 参考实现
+- [[prefix-caching]]：推理引擎侧对共享上下文前缀的 KV 缓存复用，与上下文稳定前缀设计直接协同
+- [[agent-reliability-pass-k]]：检验上下文治理能否真正压低多轮执行方差的可靠性度量
 
 ## 开放问题
 

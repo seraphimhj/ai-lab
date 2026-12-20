@@ -1,7 +1,7 @@
 ---
 title: RLHF — 基于人类反馈的强化学习
 created: 2026-05-10
-updated: 2026-08-13
+updated: 2026-12-20
 type: concept
 tags: [training, alignment, reinforcement-learning]
 sources: [raw/papers/1909.08593-Fine-Tuning-Language-Models-from-Human-Preferences.html, raw/papers/2009.01325-Learning-to-summarize-from-human-feedback.html, raw/papers/2203.02155-Training-language-models-to-follow-instructions-with-human-f.html, raw/papers/2204.05862-Training-a-Helpful-and-Harmless-Assistant-with-Reinforcement.html]
@@ -149,3 +149,9 @@ Bradley-Terry / log loss  proper
 - [[benchmark-evaluation]] — 家谱的终局问题落点：reward/policy/judge 共漂时 KL 只锚住一条边
 - [[2026-07-18-dpo-kto-grpo-family]] — 反哺来源（三轴家谱：reward 从哪来 / KL 锚在哪 / 数据何时产生）
 - [[2026-07-31-proper-scoring-rules-honest-probabilities]] — 反哺来源（Bradley-Terry=proper scoring rule，奖励黑客=RM 诚实拟合标注者偏好分布而非真相）
+- [[ppo-clipping]] — 阶段三策略优化所用的裁剪代理目标，限制单步策略更新幅度
+- [[gae-advantage-estimation]] — PPO 阶段用广义优势估计在方差与偏差间权衡信用分配
+- [[grpo]] — 去掉 Critic、以组内相对奖励估优势的在线 RL 变体
+- [[kto]] — 基于单条二元反馈与损失厌恶加权的离线对齐方法
+- [[kl-divergence-regularization]] — 把策略拴在参考模型 π_ref 附近、防止奖励黑客的核心正则项
+- [[credit-assignment]] — 序列级稀疏奖励如何反推到各 token 动作的归因难题

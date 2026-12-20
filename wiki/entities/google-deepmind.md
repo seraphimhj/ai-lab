@@ -1,7 +1,7 @@
 ---
 title: Google DeepMind
 created: 2026-05-10
-updated: 2026-05-10
+updated: 2026-12-20
 type: entity
 tags: [company, lab, llm, deeplearning]
 sources: []
@@ -55,3 +55,9 @@ Google DeepMind 以基础研究见长，发表了大量高影响力论文。其�
 - 相比 [[openai]]，DeepMind 更注重基础研究和科学应用
 - 相比 [[anthropic]]，DeepMind 规模更大、研究方向更广
 - 与 [[meta-ai]] 在开源策略上形成互补
+
+## 相关概念与实体
+
+- [[chinchilla]] — DeepMind 提出的计算最优预训练模型，确立参数与数据等比缩放范式
+- [[muvera-fde]] — Google Research / DeepMind 提出的固定维编码代理索引，将多向量检索编译回 MIPS
+- [[scaling-laws]] — 贯穿 Chinchilla 等研究的神经网络计算最优缩放理论框架

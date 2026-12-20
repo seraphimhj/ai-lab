@@ -1,7 +1,7 @@
 ---
 title: 文本嵌入/向量化
 created: 2026-05-10
-updated: 2026-07-25
+updated: 2026-12-20
 type: concept
 tags: [embedding, representation, retrieval]
 sources: [raw/papers/1908.10084-Sentence-BERT-Sentence-Embeddings-using-Siamese-BERT-Networks.html, raw/papers/2212.03533-Text-Embeddings-by-Weakly-Supervised-Contrastive-Pre-training.html, raw/papers/2210.07316-MTEB-Massive-Text-Embedding-Benchmark.html, raw/papers/2402.03216-M3-Embedding-Multi-Linguality-Multi-Functionality-Multi-Granularity-Text-Embeddi.html, raw/papers/2405.17428-NV-Embed-Improved-Techniques-for-Training-LLMs-as-Generalist-Embedding-Models.html, raw/papers/2407.15831-NV-Retriever-Improving-text-embedding-models-with-effective-hard-negative-mining.html, raw/papers/2506.05176-Qwen3-Embedding-Advancing-Text-Embedding-and-Reranking-Through-Foundation-Models.html, raw/papers/2602.15547-jina-embeddings-v5-text-Task-Targeted-Embedding-Distillation.html]
@@ -125,3 +125,6 @@ Dense 单向量检索有一个系统性失败：查询「A 公司 2025 年营收
 - [[benchmark-evaluation]] — 编码端 mismatch 与评测端聚合掩盖同构，都是过早聚合抹掉少数信号
 - [[retrieval-augmented-generation]] — Embedding 是 RAG 的基础
 - [[model-quantization]] — Embedding 模型的部署优化
+- [[infonce-contrastive-learning]] — 训练文本嵌入向量空间的标准对比学习目标
+- [[hard-negatives-mining]] — 构造高难负例（含实体替换负例）以锐化语义与实体判别边界
+- [[hybrid-retrieval-rrf]] — 将稠密嵌入检索与稀疏召回融合以弥补单向量实体 mismatch

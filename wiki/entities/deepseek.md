@@ -1,7 +1,7 @@
 ---
 title: DeepSeek 系列
 created: 2026-05-10
-updated: 2026-05-14
+updated: 2026-12-20
 type: entity
 tags: [model, open-source, llm, reasoning]
 sources: [raw/papers/2401.02954-DeepSeek-LLM-Scaling-Open-Source-Language-Models-with-Longte.html, raw/papers/2405.04434-DeepSeek-V2-A-Strong-Economical-and-Efficient-Mixture-of-Exp.html, raw/papers/2412.19437-DeepSeek-V3-Technical-Report.html, raw/papers/2501.12948-DeepSeek-R1-Incentivizing-Reasoning-Capability-in-LLMs-via-R.html]
@@ -76,3 +76,10 @@ DeepSeek-R1 是系列中最重要的突破——通过纯 RL 训练激发了模�
 ## 影响与意义
 
 DeepSeek 系列证明了在有限资源下通过架构创新可以实现接近甚至超越闭源模型的性能。DeepSeek-R1 的推理能力突破直接推动了全球 AI 行业对推理模型（reasoning models）的关注，其 GRPO 训练范式成为后续推理模型的标准方法。V3 的极低训练成本更是引发了"AI 是否真需要天量算力"的行业讨论。
+
+## 相关概念与实体
+
+- [[grpo]] — DeepSeek-R1 采用的无 Critic 组内相对策略优化算法
+- [[kl-divergence-regularization]] — R1 在线 RL 训练中约束策略相对参考模型漂移的正则项
+- [[credit-assignment]] — R1-Zero 仅靠终局可验证结果奖励激发长思维链所面对的归因问题
+- [[kv-cache-paged-attention]] — 推理侧 KV 显存管理，与 DeepSeek-V2/V3 的 MLA 压缩同属显存账优化

@@ -1,7 +1,7 @@
 ---
 title: DPO — Direct Preference Optimization
 created: 2026-05-10
-updated: 2026-08-05
+updated: 2026-12-20
 type: concept
 tags: [training, alignment, optimization]
 sources: []
@@ -109,3 +109,8 @@ KL 约束、评测里的 KL 当三件事分开背——它们是一个散度在�
 - [[probability-calibration]] — 评测端的 KL：同一散度当「尺」而非「锚」
 - [[2026-07-31-proper-scoring-rules-honest-probabilities]] — 反哺来源（proper score 的 excess risk=KL）
 - [[2026-07-13-infonce-vs-kl]] — 蒸馏/构造端的 KL：同一散度当「目标」（InfoNCE=one-hot KL、蒸馏=软分布 KL），补齐三副面孔
+- [[kto]] — 无需成对偏好、改用单条二元标签与分布参考点的离线对齐变体
+- [[grpo]] — 保留在线采样闭环、用组内相对基线替代 Critic 的对齐路线
+- [[kl-divergence-regularization]] — DPO 闭式解得以成立的隐式锚点，由 β 控制约束松紧
+- [[infonce-contrastive-learning]] — 与 DPO 共享 softmax 交叉熵骨架的对比学习目标
+- [[credit-assignment]] — 序列级成对偏好在 token 级更新中的隐式信用分配问题
