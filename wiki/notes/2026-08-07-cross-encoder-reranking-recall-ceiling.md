@@ -1,8 +1,8 @@
 # Cross-Encoder 为什么更准，却不能直接替代召回？
 
-> 脉络：RAG / 检索 / Embedding + 端到端闭环。锚定 Reimers & Gurevych, *Sentence-BERT: Sentence Embeddings using Siamese BERT-Networks*（EMNLP 2019），承接昨日的 hybrid retrieval，把 bi-encoder / cross-encoder 放回现代 RAG 的 retrieve-then-rerank 管线里重读。
+> 脉络：[[retrieval-augmented-generation|RAG]] / 检索 / [[text-embedding|Embedding]] + 端到端闭环。锚定 Reimers & Gurevych, *Sentence-BERT: Sentence Embeddings using Siamese BERT-Networks*（EMNLP 2019），承接[[2026-08-06-hybrid-retrieval-score-fusion|昨日的 hybrid retrieval]]，把 bi-encoder / cross-encoder 放回现代 RAG 的 retrieve-then-rerank 管线里重读。
 
-很多人第一次测完 cross-encoder reranker 都会冒出一个念头：既然它比 embedding 检索准这么多，为什么不干脆全库用 cross-encoder 扫一遍？
+很多人第一次测完 [[cross-encoder-reranking|cross-encoder reranker]] 都会冒出一个念头：既然它比 embedding 检索准这么多，为什么不干脆全库用 cross-encoder 扫一遍？
 
 原因恰恰和它变准的原因是同一件事：**cross-encoder 让 query 和 document 的 token 在打分前逐层交互，所以准；也正因如此，文档表示高度依赖当前 query，每个 query-document 对都得重新前向计算，无法离线建索引。** 更要命的是，在两阶段管线里，reranker 再强，也永远无法找回召回阶段漏掉的文档。
 
@@ -37,10 +37,10 @@
 
 ## 一、分界不在模型名字，而在 query 和 document 何时见面
 
-两者都可以用 BERT 类骨干，真正的分界是**交互发生在压缩之前还是之后**：
+两者都可以用 [[bert|BERT]] 类骨干，真正的分界是**交互发生在压缩之前还是之后**：
 
-- **Bi-Encoder（双编码器）**：query 和 document 分别编码成固定维向量，再用点积或余弦相似度打分。文档向量可以离线算好并建索引。
-- **Cross-Encoder（交叉编码器）**：把 query 和 document 拼成联合输入，让 Transformer 的 self-attention 在两侧 token 之间直接交叉交互，最后输出相关性分数，不产出可独立索引的文档向量。
+- **[[dense-passage-retrieval|Bi-Encoder（双编码器）]]**：query 和 document 分别编码成固定维向量，再用点积或余弦相似度打分。文档向量可以离线算好并建索引。
+- **Cross-Encoder（交叉编码器）**：把 query 和 document 拼成联合输入，让 [[transformer-architecture|Transformer]] 的 self-attention 在两侧 token 之间直接交叉交互，最后输出相关性分数，不产出可独立索引的文档向量。
 
 ```text
 Bi-Encoder:     q -- Encoder --> u --+
@@ -68,7 +68,7 @@ q = “支持 CUDA 12、显存低于 16GB、可离线部署的 reranker”
 
 对比两篇候选文档：
 
-- **文档 A**：“该模型支持 CUDA 12，可离线部署，INT8 后占用 11GB 显存。”
+- **文档 A**：“该模型支持 CUDA 12，可离线部署，[[model-quantization|INT8]] 后占用 11GB 显存。”
 - **文档 B**：“该模型支持 CUDA 12，效果优秀；24GB 显卡可流畅运行。”
 
 两篇文档都在同一个主题簇里。bi-encoder 的打分是 `score_bi(q, d) = sim(E_q(q), E_d(d))`，必须在不知道未来查询的前提下，提前决定把文档的哪些细节压进一个向量，再用一次整体相似度汇总。满足三个条件中两个的文档 B，很容易因为整体语义更接近而排在真正满足全部条件的 A 前面。
@@ -84,7 +84,7 @@ cross-encoder 学的是 `score_cross(q, d) = f([q; d])`，可以在每一层注�
 
 这不是说 cross-encoder 天然会做符号逻辑，而是联合编码允许 query token 对 document token 做条件化匹配。
 
-如果把 **Late Interaction（如 ColBERT）** 放进来，三者其实落在同一根轴上——你愿意在多早的时候丢掉细粒度信息，去换可索引性？
+如果把 **[[colbert-retrieval|Late Interaction]]（如 [[colbert|ColBERT]]）** 放进来，三者其实落在同一根轴上——你愿意在多早的时候丢掉细粒度信息，去换可索引性？
 
 ```text
 交互更早、更充分、更贵
@@ -105,7 +105,7 @@ Sentence-BERT 给过一个直观量级：在 10,000 个句子里找最相似句�
 落到 RAG 线上查询，设语料文档数为 `N`，候选数为 `K`（`K << N`）：
 
 - 全库 cross-encoder：每个 query 做 `N` 次联合前向；
-- 两阶段系统：ANN / lexical 找 `K` 个候选 + cross-encoder 做 `K` 次联合前向。
+- 两阶段系统：ANN / [[sparse-retrieval|lexical]] 找 `K` 个候选 + cross-encoder 做 `K` 次联合前向。
 
 百万级知识库（`N = 1,000,000`）配 `K = 100`，仅配对计算量就缩减了 **10,000 倍**。而且 bi-encoder 把文档编码挪到了离线：文档更新时付一次编码成本，用户查询时只需编码 query 加 ANN 搜索。
 
@@ -133,7 +133,7 @@ reranker 只能重排 `C_K` 里的文档。只要关键文档 `d*` 没进 `C_K`�
 
 1. 目标证据进没进 candidate set？（`recall@K`）
 2. 进去后排没排到 generator 可见位置？（`recall@N` / `MRR` / `nDCG`）
-3. 看见后 generator 用没用上？（faithfulness / citation）
+3. 看见后 generator 用没用上？（[[rag-evaluation|faithfulness]] / citation）
 
 如果相关文档已经在 top-100 却被 reranker 从第 40 位打到第 80 位，修 reranker；如果从未进入 top-100，换再强的 reranker 也没用。
 
@@ -145,7 +145,7 @@ reranker 只能重排 `C_K` 里的文档。只要关键文档 `d*` 没进 `C_K`�
 
 两阶段模型面对的数据分布完全不同，不能各自孤立训练完硬拼在一起：
 
-- **召回器**面对 `1 positive vs millions of mostly obvious negatives`，职责是高覆盖缩小搜索空间，常用对比损失：
+- **召回器**面对 `1 positive vs millions of mostly obvious negatives`，职责是高覆盖缩小搜索空间，常用[[infonce-contrastive-learning|对比损失]]：
   ```text
   L_retriever = -log [ exp(s(q, d+)) / (exp(s(q, d+)) + sum_j exp(s(q, d_j-))) ]
   ```
@@ -157,7 +157,7 @@ reranker 只能重排 `C_K` 里的文档。只要关键文档 `d*` 没进 `C_K`�
 - 取消 task 的示例，但针对的是 thread 而非 coroutine；
 - 已被新版本弃用的旧 API。
 
-因此，真正有价值的 **hard negatives** 必须来自实际召回器（尤其是“retriever 打高分但人工判不相关”的候选），让训练分布接上部署分布。
+因此，真正有价值的 **[[hard-negatives-mining|hard negatives]]** 必须来自实际召回器（尤其是“retriever 打高分但人工判不相关”的候选），让训练分布接上部署分布。
 
 ### 警惕上游偏差固化
 
@@ -182,7 +182,7 @@ retriever 当前偏好 -> 产生 top-K 与 hard negatives -> 训练 reranker 边
 
 两阶段系统不是妥协式拼装，而是清晰的计算预算分配：
 
-- **便宜模型看全库**：追求别漏（hybrid retrieval 解决“谁有资格进场”）；
+- **便宜模型看全库**：追求别漏（[[hybrid-retrieval-rrf|hybrid retrieval]] 解决“谁有资格进场”）；
 - **昂贵模型看小集**：追求别排错（cross-encoder 解决“进场后谁真正满足 query”）；
 - **生成模型看更小集**：追求读懂并忠实作答。
 
@@ -209,4 +209,4 @@ retriever 当前偏好 -> 产生 top-K 与 hard negatives -> 训练 reranker 边
 ## 延伸阅读
 
 - Reimers & Gurevych, *Sentence-BERT: Sentence Embeddings using Siamese BERT-Networks*（EMNLP 2019）：对照原始 BERT 配对推理与双塔向量的计算量级差异。
-- 沿“动态 K”继续推进：可以对照 **adaptive retrieval / dynamic top-k**（用置信度决定搜索预算）与 **Self-RAG** 的 reflection token（动态决定是否需要外部证据），两者都在把固定管线改造成可决策动作。
+- 沿“动态 K”继续推进：可以对照 **adaptive retrieval / dynamic top-k**（用置信度决定搜索预算）与 **[[self-rag|Self-RAG]]** 的 reflection token（动态决定是否需要外部证据），两者都在把固定管线改造成可决策动作。

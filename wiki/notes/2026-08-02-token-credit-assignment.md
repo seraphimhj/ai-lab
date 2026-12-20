@@ -2,7 +2,7 @@
 
 > 脉络：统一数学框架 + 大模型后训练 + 端到端闭环。补上后训练方法家谱背后的共同骨架：很多算法看着 loss 完全不同，落到参数更新上其实都在做同一件事——带权调整每个 token 的 log-probability。
 
-刚接触大模型后训练时，SFT、DPO、PPO、GRPO 一堆名词和公式容易把人看晕，好像每换一个算法就换了一套世界观。但真把它们的梯度拆开看，底层动作高度统一。
+刚接触大模型后训练时，[[instruction-tuning|SFT]]、[[dpo|DPO]]、[[ppo-clipping|PPO]]、[[grpo|GRPO]] 一堆名词和公式容易把人看晕，好像每换一个算法就换了一套世界观。但真把它们的梯度拆开看，底层动作高度统一。
 
 **一句话结论**：SFT、DPO、PPO、GRPO 都在提高某些已采样 token 的概率、压低另一些 token 的概率；它们真正拉开差距的地方，在于**每个 token 的学习权重 `w_t` 从哪来**，以及**一条序列的总奖励怎么分摊到具体 token 头上**。
 
@@ -42,7 +42,7 @@ pi(y | x) = product_t pi(y_t | x, y_<t)
 log pi(y | x) = sum_t log pi(y_t | x, y_<t)
 ```
 
-取对数把概率连乘变成 token 级求和。于是无论外部监督来自标准答案、偏好对还是奖励模型，策略更新的主干都能抽象成同一条式子（先忽略 KL、value loss、entropy、clipping 等控制项）：
+取对数把概率连乘变成 token 级求和。于是无论外部监督来自标准答案、偏好对还是[[rlhf|奖励模型]]，策略更新的主干都能抽象成同一条式子（先忽略 KL、value loss、entropy、clipping 等控制项）：
 
 ```text
 gradient loss = - sum_t w_t * gradient log pi(y_t | x, y_<t)
@@ -69,7 +69,7 @@ L_SFT = - sum_t log pi(y*_t | x, y*_<t)
 
 对照统一式，就是所有目标 token 统一给 `w_t = 1`。它不需要探索、不需要 reward 估计、每个位置都有稠密监督，所以极稳、方差极低。
 
-但缺点和优点同源：哪怕标准答案里掺了多余套话、偶然措辞甚至局部瑕疵，SFT 也照单全收、一律按 `+1` 模仿。平时写代码时把 system/user prompt 的 loss mask 掉（设为 `w_t = 0`），其实就已经在做最朴素的 credit assignment。
+但缺点和优点同源：哪怕标准答案里掺了多余套话、偶然措辞甚至局部瑕疵，SFT 也照单全收、一律按 `+1` 模仿。平时写代码时把 system/user prompt 的 loss mask 掉（设为 `w_t = 0`），其实就已经在做最朴素的 [[credit-assignment|credit assignment]]。
 
 ### 2.2 DPO：用成对偏好 margin 当权重，但归因仍停在序列级
 
@@ -113,7 +113,7 @@ objective_t = min(
 )
 ```
 
-`A_t` 定方向，`ratio / clipping` 限步幅，RLHF 里通常再挂一项 KL 惩罚锚定参考模型。PPO 的复杂主要在 on-policy 采样、critic/value 估计和约束控制，底层仍是带权调 log-probability。
+`A_t` 定方向，`ratio / clipping` 限步幅，RLHF 里通常再挂一项 [[kl-divergence-regularization|KL 惩罚]]锚定参考模型。PPO 的复杂主要在 on-policy 采样、critic/value 估计和约束控制，底层仍是带权调 log-probability。
 
 ### 2.4 GRPO：去掉 value model，换成同组经验基线
 
@@ -141,7 +141,7 @@ A_i = (r_i - mean(r_1...r_G)) / (std(r_1...r_G) + epsilon)
 5. 最终答案错误，reward = 0
 ```
 
-把 `reward = 0`（或负 advantage）广播给整条轨迹，第一步选对的公式也会跟着挨打；反过来，推理全错却瞎蒙对了答案，整条胡扯轨迹都会被表扬。这就是 **temporal credit assignment（时间信用分配）**：一个延迟出现的结局，到底该归因给前面的哪些决策？
+把 `reward = 0`（或负 [[gae-advantage-estimation|advantage]]）广播给整条轨迹，第一步选对的公式也会跟着挨打；反过来，推理全错却瞎蒙对了答案，整条胡扯轨迹都会被表扬。这就是 **temporal credit assignment（时间信用分配）**：一个延迟出现的结局，到底该归因给前面的哪些决策？
 
 ```text
 最终奖励

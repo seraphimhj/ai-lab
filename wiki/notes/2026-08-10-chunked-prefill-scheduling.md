@@ -1,10 +1,10 @@
 # 长 Prompt 为什么会堵住整张卡？——Chunked Prefill 与推理调度的队头阻塞
 
-> 脉络：推理系统 + Agent / 上下文工程 + 端到端闭环。承接昨日的 Prefix Caching：如果缓存命中了，重复 prefill 可以跳过；本文推进到缓存未命中之后——即使总算力足够，一个超长输入仍可能因为调度粒度不对，把整张卡上的短请求全部拖慢。
+> 脉络：推理系统 + [[agent-loop-taor|Agent]] / [[context-engineering|上下文工程]] + 端到端闭环。承接昨日的 [[prefix-caching|Prefix Caching]]：如果缓存命中了，重复 prefill 可以跳过；本文推进到缓存未命中之后——即使总算力足够，一个超长输入仍可能因为调度粒度不对，把整张卡上的短请求全部拖慢。
 
 假设一个流式聊天请求正在顺利输出，每 40 ms 吐一个 token。这时同张 GPU 上插进来一个带 64K 工具日志的 Agent 请求，调度器启动一段耗时 800 ms 且不可打断的整段 prefill。结果不只是新请求首 token 慢——**卡上正在生成的所有短对话都会突然卡死 800 ms**。
 
-**Chunked Prefill（分块预填充）**把长输入的 prefill 切成可调度的小块，让调度器在块与块之间插入正在 decode 的请求。它**不减少总计算量**，解决的是长 prefill 独占 GPU 引起的**队头阻塞（head-of-line blocking）**，并把吞吐、首 token 延迟（TTFT）和 token 间延迟（ITL）放进同一张预算表。
+**[[chunked-prefill|Chunked Prefill]]（分块预填充）**把长输入的 prefill 切成可调度的小块，让调度器在块与块之间插入正在 decode 的请求。它**不减少总计算量**，解决的是长 prefill 独占 GPU 引起的**队头阻塞（head-of-line blocking）**，并把吞吐、首 token 延迟（TTFT）和 token 间延迟（ITL）放进同一张预算表。
 
 ```text
 朴素调度: [--------- long prefill ---------][D][D][D]...
@@ -22,7 +22,7 @@
 一次生成请求的两阶段在资源画像和延迟目标上天然不对称：
 
 - **Prefill（预填充）**：一次并行处理大批输入 token，容易吃满矩阵计算单元，偏 **compute-bound**；用户最关心 **TTFT（Time To First Token，首 token 延迟）**。
-- **Decode（解码）**：每轮为每条序列前进一步，串行依赖强，每步都要读取权重和不断膨胀的 KV cache，偏 **memory-bound**；用户最关心 **ITL（Inter-Token Latency，token 间延迟）**，即文字流会不会突然卡顿。
+- **Decode（解码）**：每轮为每条序列前进一步，串行依赖强，每步都要读取权重和不断膨胀的 [[kv-cache-paged-attention|KV cache]]，偏 **memory-bound**；用户最关心 **ITL（Inter-Token Latency，token 间延迟）**，即文字流会不会突然卡顿。
 
 虽然模型大小、batch 和硬件会移动具体瓶颈位置，但基本矛盾不变：**同一张 GPU 上同时排着两种资源画像和延迟目标截然不同的任务**。共享加速器上，一个请求的输入形状会直接外溢成其他用户的延迟体验。
 
@@ -88,7 +88,7 @@ P1 到 P8 一个都没少算，变化只发生在**何时算**与**一次连续�
 
 ## 五、三种推理优化的清晰分工
 
-把 Prefix Caching、Chunked Prefill 和 Continuous Batching 放进同一条请求链路，三者各管一笔账，互为补充：
+把 Prefix Caching、Chunked Prefill 和 [[continuous-batching|Continuous Batching]] 放进同一条请求链路，三者各管一笔账，互为补充：
 
 ```text
 请求到达 -> 有相同前缀？ --(yes)--> Prefix Caching（跳过可复用 prefill）
@@ -121,7 +121,7 @@ chunk 2: token 1025 ... 2048 --> 在 causal mask 下同时关注 1 ... 2048
 
 实现上必须保证：每层 KV 完整保留、绝对/相对位置编码不重置、causal mask 范围正确、张量并行/流水线并行下各卡状态一致，且能正确处理变长块与动态 batch 重组。
 
-同时，分块**没有消除 KV 显存压力**。每算完一块，长请求的 KV 照样增长，调度器仍要处理：显存不足时的 preemption / swap、超长请求占满 block 挤出短请求、prefill/decode 混批的 kernel 效率、多 LoRA/多租户混批隔离，以及请求取消后已分配 KV 的及时回收。
+同时，分块**没有消除 KV 显存压力**。每算完一块，长请求的 KV 照样增长，调度器仍要处理：显存不足时的 preemption / swap、超长请求占满 block 挤出短请求、prefill/decode 混批的 kernel 效率、多 [[lora|LoRA]]/多租户混批隔离，以及请求取消后已分配 KV 的及时回收。
 
 ---
 
@@ -151,7 +151,7 @@ Agent 设计（工具数、历史、RAG、轨迹日志） -> 输入长度与长�
 5. 用真实长度联合分布压测，而非固定长度；
 6. 联合验收 TTFT、ITL、吞吐、KV 占用与取消回收。
 
-上下文越长，模型可能知道得越多，但在共享调度下，长上下文还会把等待成本外溢给同卡上的其他用户。
+上下文越长，模型可能知道得越多，但在共享调度下，[[long-context-extension|长上下文]]还会把等待成本外溢给同卡上的其他用户。
 
 ---
 
@@ -177,5 +177,5 @@ Agent 设计（工具数、历史、RAG、轨迹日志） -> 输入长度与长�
 ## 延伸阅读
 
 - **Sarathi-Serve**（*Taming Throughput-Latency Tradeoff in LLM Inference with Sarathi-Serve*）：重点看 chunked-prefills 如何缓解 pipeline bubbles，并用 stall-free batching 处理 prefill/decode 干扰。
-- **vLLM Chunked Prefill 文档与 scheduler 配置**：重点看 `max_num_batched_tokens` 如何牵动 ITL、TTFT 与吞吐。
+- **[[vllm|vLLM]] Chunked Prefill 文档与 scheduler 配置**：重点看 `max_num_batched_tokens` 如何牵动 ITL、TTFT 与吞吐。
 - 落地前先从线上日志画四张联合分布：`input tokens`、`output tokens`、`cache hit tokens`、`P99 ITL`，尤其把超长请求出现时其他请求的 ITL 叠加画出来，确认队头阻塞是否真实存在。

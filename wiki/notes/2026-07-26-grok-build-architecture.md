@@ -2,17 +2,17 @@
 
 > **日期**：2026-07-26  
 > **源码**：https://github.com/xai-org/grok-build.git (Apache 2.0)  
-> **审查范围**：全量 Rust 源码（~50+ crates），聚焦 agent loop、工具协议、上下文管理、并发与子代理、权限安全、可扩展性与工程取舍
+> **审查范围**：全量 Rust 源码（~50+ crates），聚焦 [[agent-loop-taor|agent loop]]、工具协议、上下文管理、并发与子代理、权限安全、可扩展性与工程取舍
 
 ---
 
 ## 一、项目概况
 
-Grok Build (`grok`) 是 SpaceXAI 开源的终端 AI 编程 Agent，定期从内部 monorepo 同步。它以全屏 TUI 运行，覆盖代码库理解、文件编辑、Shell 执行、联网搜索与长任务管理，同时支持三种接入形态：交互式 TUI、headless 模式（脚本/CI）以及 ACP（Agent Client Protocol）编辑器嵌入。
+[[grok-build|Grok Build]] (`grok`) 是 SpaceXAI 开源的终端 AI 编程 Agent，定期从内部 monorepo 同步。它以全屏 TUI 运行，覆盖代码库理解、文件编辑、Shell 执行、联网搜索与长任务管理，同时支持三种接入形态：交互式 TUI、headless 模式（脚本/CI）以及 ACP（Agent Client Protocol）编辑器嵌入。
 
 通读全量 Rust 代码，最值得借鉴的架构选择有五点：单线程 per-session 的事件驱动 Actor 循环、多工具集并存的 namespace 抽象、带内容指纹校验的两阶段 compaction、基于文件路径锁的冲突感知并行工具执行，以及“规则 + 启发式/LLM 分类器 + 人工确认”分层权限配可降级 OS 沙箱。
 
-**核心技术栈**：Rust, Tokio async runtime, Ratatui (TUI), ACP (Agent Client Protocol), MCP (Model Context Protocol), nono (kernel sandbox), Rhai (workflow scripting)
+**核心技术栈**：Rust, Tokio async runtime, Ratatui (TUI), ACP (Agent Client Protocol), [[mcp-model-context-protocol|MCP]] (Model Context Protocol), nono (kernel sandbox), Rhai (workflow scripting)
 
 ---
 
@@ -133,7 +133,7 @@ loop {
 ```
 
 `turn.rs` 中的单次 turn 支持三项关键能力：
-- **多轮工具调用**：模型可连续发出多批 `tool_calls`，每批结果回灌后继续推理。
+- **多轮[[tool-use|工具调用]]**：模型可连续发出多批 `tool_calls`，每批结果回灌后继续推理。
 - **Structured Output**：通过 `StructuredOutput` 伪工具强制 schema 约束输出（`turn.rs:7,10`），最多重试 3 次。
 - **冲突感知并行执行**：同批内无文件冲突的工具并发跑，涉及同一文件路径的工具通过路径锁串行化（`tool_dispatch.rs:41-59`）。
 
@@ -414,7 +414,7 @@ pub struct SubagentCoordinator<Runner: ChildRunner> {
 
 ### 9.3 多工具集并存的权衡
 
-**收益**：无缝兼容 Claude Code、Codex CLI、OpenCode 生态（`.claude/`、`.cursor/`）；能按场景切换工具描述（`concise` 省 token，`hashline` 稳大文件编辑）；避免被单一工具协议绑定。  
+**收益**：无缝兼容 [[claude-code|Claude Code]]、Codex CLI、OpenCode 生态（`.claude/`、`.cursor/`）；能按场景切换工具描述（`concise` 省 token，`hashline` 稳大文件编辑）；避免被单一工具协议绑定。  
 **代价**：维护面成倍扩大；参数语义映射繁琐（例如 `file_path` vs `target_file`）；模型也需要适配不同工具集的细微差异。
 
 ### 9.4 只读的根 `Cargo.toml`

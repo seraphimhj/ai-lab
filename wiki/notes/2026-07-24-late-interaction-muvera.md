@@ -1,10 +1,10 @@
 # Late Interaction 与 MUVERA：交互究竟该发生在哪一步？
 
-> 脉络：RAG / 检索 / Embedding 主线——补齐 dense、sparse 之外的第三条召回路，把 07-15 SPLADE 的“表示放哪”推进到“query 和 document 何时真正见面”。
+> 脉络：[[retrieval-augmented-generation|RAG]] / 检索 / [[text-embedding|Embedding]] 主线——补齐 dense、sparse 之外的第三条召回路，把 [[2026-07-15-splade-learned-sparse-retrieval|07-15]] [[splade|SPLADE]] 的“表示放哪”推进到“query 和 document 何时真正见面”。
 
-做检索架构选型时，两边都是极端：dense bi-encoder 离线把每篇文档压成一个向量，线上毫秒级扫百万库，但一碰专名、数字、否定词就容易翻车；cross-encoder 把 query 和文档拼在一起过整套 Transformer，精度拉满，却根本没法扫全库。
+做检索架构选型时，两边都是极端：dense [[dense-passage-retrieval|bi-encoder]] 离线把每篇文档压成一个向量，线上毫秒级扫百万库，但一碰专名、数字、否定词就容易翻车；[[cross-encoder-reranking|cross-encoder]] 把 query 和文档拼在一起过整套 [[transformer-architecture|Transformer]]，精度拉满，却根本没法扫全库。
 
-**ColBERT 在中间劈出第三条路：编码照样各自独立，但不急着压成单点，而是保留逐 token 向量，等到检索打分时再做 MaxSim 交互；MUVERA 则进一步把这种昂贵的多向量相似度近似“编译”成单个固定维向量的内积（FDE），让工业界现成的 MIPS 索引重新跑起来。**
+**[[colbert|ColBERT]] 在中间劈出第三条路：编码照样各自独立，但不急着压成单点，而是保留逐 token 向量，等到检索打分时再做 [[colbert-retrieval|MaxSim]] 交互；[[muvera-fde|MUVERA]] 则进一步把这种昂贵的多向量相似度近似“编译”成单个固定维向量的内积（FDE），让工业界现成的 MIPS 索引重新跑起来。**
 
 ```text
 原始文本
@@ -38,7 +38,7 @@ Dense bi-encoder 的快，来自一笔提前结算：文档离线编码成一个
 
 ColBERT 的论文摘要把核心设计讲得很干脆：
 
-> “ColBERT independently encodes the query and the document using BERT, and then employs a cheap yet powerful interaction step that models their fine-grained similarity.”
+> “ColBERT independently encodes the query and the document using [[bert|BERT]], and then employs a cheap yet powerful interaction step that models their fine-grained similarity.”
 
 它引入两个核心机制：
 

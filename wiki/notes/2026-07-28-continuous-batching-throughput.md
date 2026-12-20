@@ -1,8 +1,8 @@
 # Continuous Batching：如何把 GPU 从空转里救回来
 
-> 脉络：推理系统主线。承接 07-14 的「显存账」（PagedAttention）与 07-23 的「延迟账」（Speculative Decoding），补齐生产 serving 的第三本账——**吞吐账**。参考：Orca (OSDI 2022) / vLLM continuous batching。
+> 脉络：推理系统主线。承接 [[2026-07-14-kv-cache-paged-attention|07-14]] 的「显存账」（[[kv-cache-paged-attention|PagedAttention]]）与 [[2026-07-23-speculative-decoding-latency|07-23]] 的「延迟账」（[[speculative-decoding|Speculative Decoding]]），补齐生产 serving 的第三本账——**吞吐账**。参考：Orca (OSDI 2022) / [[vllm|vLLM]] [[continuous-batching|continuous batching]]。
 
-线上部署 LLM serving 时，经常遇到一个反直觉的现象：请求队列排着长队，batch size 也不算小，但 GPU 吞吐就是上不去。问题往往不在“batch 调得不够大”，而在传统 batching 的调度边界太粗——整个 batch 被最慢的那条请求绑死了。
+线上部署 [[llm-inference-serving|LLM serving]] 时，经常遇到一个反直觉的现象：请求队列排着长队，batch size 也不算小，但 GPU 吞吐就是上不去。问题往往不在“batch 调得不够大”，而在传统 batching 的调度边界太粗——整个 batch 被最慢的那条请求绑死了。
 
 **一句话结论**：Continuous batching 的核心不是把 batch 调大，而是把调度粒度从**整条请求**下沉到**每一次 token 迭代**；短请求一到 EOS 立刻退场，排队请求马上补位，不再让空槽陪跑最长序列。
 
@@ -154,7 +154,7 @@ PagedAttention:      allocate KV cache in non-contiguous blocks
 把论文机制搬到线上，远不止“有空位就补人”这么简单。
 
 1. **Prefill 和 decode 是两种完全不同的计算形态**
-   Prefill 一次算完整个 prompt，并行度高、偏 compute-bound；decode 每条序列每轮只推一个 token，偏 memory-bandwidth-bound（读权重和 KV cache）。如果一个超长 prompt 的 prefill 突然插进来，单轮执行时间会被拉得很长，直接把正在流式 decode 的用户的 **ITL（inter-token latency，token 间延迟）** 打爆。因此现代引擎会做 **chunked prefill**，把长 prompt 切块，按每轮的 token budget 精细分配，而不是只盯着“填满 batch size”。
+   Prefill 一次算完整个 prompt，并行度高、偏 compute-bound；decode 每条序列每轮只推一个 token，偏 memory-bandwidth-bound（读权重和 KV cache）。如果一个超长 prompt 的 prefill 突然插进来，单轮执行时间会被拉得很长，直接把正在流式 decode 的用户的 **ITL（inter-token latency，token 间延迟）** 打爆。因此现代引擎会做 **[[chunked-prefill|chunked prefill]]**，把长 prompt 切块，按每轮的 token budget 精细分配，而不是只盯着“填满 batch size”。
 
 2. **吞吐和延迟是冲突的多目标优化**
    多等一会儿攒更大的 batch 可以拉高 tokens/s，但会恶化 **TTFT（time to first token，首 token 延迟）**；一味优先 decode 能保证流式输出顺滑，又会让新请求的 prefill 饥饿。调度器实际在解的是带约束优化：
@@ -174,9 +174,9 @@ PagedAttention:      allocate KV cache in non-contiguous blocks
 
 ---
 
-## 6. 顺手照见的一个同构：Agent 上下文工程
+## 6. 顺手照见的一个同构：Agent [[context-engineering|上下文工程]]
 
-07-27 讲 Agent 的 compaction、子代理隔离、按需检索，本质是不让过期观测永久霸占 context window；今天的 continuous batching，本质是不让已结束请求永久霸占执行 batch。
+[[2026-07-27-context-engineering-error-firebreaks|07-27]] 讲 [[agent-loop-taor|Agent]] 的 compaction、子代理隔离、按需检索，本质是不让过期观测永久霸占 context window；今天的 continuous batching，本质是不让已结束请求永久霸占执行 batch。
 
 ```text
 LLM serving                 Agent context

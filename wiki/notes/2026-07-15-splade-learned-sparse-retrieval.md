@@ -1,9 +1,9 @@
 # SPLADE：把“查询扩展”学进 30K 维词表
 
-> 脉络：RAG / 检索 / Embedding 主线，承接 2026-07-13 的 InfoNCE 讨论；回答 dense 与 sparse 真正的分界在哪。
+> 脉络：[[retrieval-augmented-generation|RAG]] / 检索 / [[text-embedding|Embedding]] 主线，承接 2026-07-13 的 [[infonce-contrastive-learning|InfoNCE]] 讨论；回答 dense 与 sparse 真正的分界在哪。
 > 参考：Formal et al., *SPLADE v2: Sparse Lexical and Expansion Model for Information Retrieval*, arXiv:2109.10086。
 
-做 RAG 检索选型时，最常见的二分法是：“BM25 是关键词匹配、没语义；dense embedding 有语义、但精确词容易漏。”可一旦碰上 **SPLADE** 这类 learned sparse retrieval 模型，这套二分法就失效了——它底层明明也是 BERT，能做语义泛化，但输出却是稀疏词表向量，直接进倒排索引。
+做 RAG 检索选型时，最常见的二分法是：“[[sparse-retrieval|BM25]] 是关键词匹配、没语义；dense embedding 有语义、但精确词容易漏。”可一旦碰上 **[[splade|SPLADE]]** 这类 learned sparse retrieval 模型，这套二分法就失效了——它底层明明也是 [[bert|BERT]]，能做语义泛化，但输出却是稀疏词表向量，直接进倒排索引。
 
 **核心结论**：dense 和 sparse 的真正分界不是“有没有语义”，而是**语义最后被投进什么坐标系、交给什么检索引擎执行**。Dense 把语义压进几百到几千个无名潜在维度，靠 ANN 做几何近邻；SPLADE 用 BERT 理解上下文，再借 MLM head 把结果展开回 30,522 维 WordPiece 词表，只激活少数词项，于是同时拿到语义扩展与倒排索引的精确匹配。
 
@@ -30,7 +30,7 @@ Dense：  文本 → [0.12, -0.37, 0.08, ...]          （潜在坐标，单维�
 SPLADE： 文本 → {"retrieval": 2.1, "search": 1.4, "document": 0.8, ...} （词表坐标）
 ```
 
-SPLADE 的目标正如论文所述，是学出一种稀疏表示，既保留 Transformer 的上下文理解，又继承词袋模型的精确匹配与倒排索引效率（“exact matching of terms and the efficiency of inverted indexes”）。
+SPLADE 的目标正如论文所述，是学出一种稀疏表示，既保留 [[transformer-architecture|Transformer]] 的上下文理解，又继承词袋模型的精确匹配与倒排索引效率（“exact matching of terms and the efficiency of inverted indexes”）。
 
 准确地说，SPLADE 做的是 **learned lexical retrieval（学习式词汇检索）**：匹配仍然发生在词汇坐标上，但**哪些词该被激活、权重该给多大**，全是从检索数据里端到端学出来的。
 
@@ -94,7 +94,7 @@ score(q, d) = sum_j (w_qj * w_dj)
 L_total = L_rank + lambda_q * L_sparse(query) + lambda_d * L_sparse(document)
 ```
 
-- **`L_rank`**：论文用的是 in-batch contrastive loss（正文档 vs hard negatives + batch negatives），与 [[2026-07-13-infonce-vs-kl]] 中的 InfoNCE 是同一副骨架。
+- **`L_rank`**：论文用的是 in-batch contrastive loss（正文档 vs [[hard-negatives-mining|hard negatives]] + batch negatives），与 [[2026-07-13-infonce-vs-kl]] 中的 InfoNCE 是同一副骨架。
 - **`L_sparse`（FLOPS regularizer）**：它不像 L1 那样只数“非零项有多少”，而是惩罚单个词在 batch 里的平均激活平方：
 
 ```text
@@ -113,7 +113,7 @@ L_FLOPS = sum_j (mean_activation(term j))^2
 
 1. **Sum pooling → Max pooling**：原版把不同位置对同一词的贡献相加，v2 取最大值——保留最强的一次语义证据，而不是靠重复累加。单这一改，MS MARCO MRR@10 从 0.322 提到 0.340，TREC DL 2019 nDCG@10 从 0.665 提到 0.684。
 2. **SPLADE-doc（只扩展文档、不扩展查询）**：query 侧保持原始词项，直接按 `score(q, d) = sum_{j in q} w_dj` 打分。这样在线查询完全不需要跑 BERT，所有重计算都离线烘焙进文档索引，用一定召回上限换极低的在线延迟。
-3. **Hard negatives + Cross-encoder distillation**：先用 SPLADE 自己挖难负样本，再用 cross-encoder 教师打分，以 **Margin-MSE** 拟合教师的正负分差（从 InfoNCE 的“谁该赢”进一步学到“该赢多少”）。
+3. **Hard negatives + [[cross-encoder-reranking|Cross-encoder]] distillation**：先用 SPLADE 自己挖难负样本，再用 cross-encoder 教师打分，以 **Margin-MSE** 拟合教师的正负分差（从 InfoNCE 的“谁该赢”进一步学到“该赢多少”）。
 
 ### 论文结果与边界
 
@@ -125,7 +125,7 @@ L_FLOPS = sum_j (mean_activation(term j))^2
 | SPLADE-doc | 0.322 | 0.667 |
 | DistilSPLADE-max | 0.368 | 0.729 |
 
-在论文使用的 BEIR 子集上，DistilSPLADE-max 平均 nDCG@10 达到 0.500（同表 ColBERT 0.455、BM25 0.440、TAS-B 0.435），证明词汇坐标并不会封死语义泛化能力。
+在论文使用的 BEIR 子集上，DistilSPLADE-max 平均 nDCG@10 达到 0.500（同表 [[colbert|ColBERT]] 0.455、BM25 0.440、TAS-B 0.435），证明词汇坐标并不会封死语义泛化能力。
 
 但别把这张表读成“SPLADE 全面碾压 dense”：
 - 这是 2021 年的时间切片，不覆盖后续一代 dense / multi-vector 模型；

@@ -1,6 +1,6 @@
 # KL 正则不是“防止模型变坏”的装饰项：它规定了你允许优化走多远
 
-> 脉络：后训练数学框架主线。把 RLHF、PPO、DPO 里反复出现的 KL 惩罚，从“防坍塌的经验正则项”还原为分布空间里的信任域（trust region）。
+> 脉络：后训练数学框架主线。把 [[rlhf|RLHF]]、[[ppo-clipping|PPO]]、[[dpo|DPO]] 里反复出现的 [[kl-divergence-regularization|KL 惩罚]]，从“防坍塌的经验正则项”还原为分布空间里的信任域（trust region）。
 
 做 RLHF 或 PPO 训练时，经常遇到一种让人摸不着头脑的曲线：reward 一路往上走，KL 也没爆，结果人工抽检却发现模型开始疯狂凑字数、迎合打分器，甚至满嘴套话。很多人习惯把 KL 正则当成“防止模型变坏”的保险丝，觉得只要把系数调大就能保平安。
 
@@ -40,7 +40,7 @@ maximize_theta  E_{y ~ pi_theta(.|x)} [ r(x,y) ]
 
 这就是 **reward hacking（奖励投机）** 的数学起点——不是模型突然变狡猾了，而是优化器太老实地执行了一个不完整的目标。
 
-于是我们引入参考模型 `pi_ref`（通常是 SFT 模型，代表优化开始前的语言分布），把目标改写成：
+于是我们引入参考模型 `pi_ref`（通常是 [[instruction-tuning|SFT]] 模型，代表优化开始前的语言分布），把目标改写成：
 
 ```text
 maximize_theta  E_{y ~ pi_theta} [ r(x,y) ] - beta * KL(pi_theta(.|x) || pi_ref(.|x))
@@ -114,7 +114,7 @@ pi*(B) / pi*(A)
 
 ---
 
-## 四、指数倾斜：RLHF 与 DPO 共享的骨架
+## 四、指数倾斜：[[rlhf-vs-dpo|RLHF 与 DPO]] 共享的骨架
 
 对每个提示 `x`，在满足归一化约束 `sum_y pi(y|x) = 1` 的所有输出分布上求解：
 
@@ -181,7 +181,7 @@ sum_t [ log pi_theta(y_t | x, y_<t) - log pi_ref(y_t | x, y_<t) ]
 
 ### 3. “平均 KL 合理”不代表每个子群都安全
 
-如果只约束整个 batch 的平均 KL（`mean_x KL_x <= epsilon`），模型完全可能在大量普通样本上纹丝不动，却在少数高风险提示上发生剧烈漂移，平均下来依然达标。就像平均 benchmark 会掩盖失败子集一样，平均 KL 也会掩盖高漂移子集。
+如果只约束整个 batch 的平均 KL（`mean_x KL_x <= epsilon`），模型完全可能在大量普通样本上纹丝不动，却在少数高风险提示上发生剧烈漂移，平均下来依然达标。就像平均 [[benchmark-evaluation|benchmark]] 会掩盖失败子集一样，平均 KL 也会掩盖高漂移子集。
 
 更靠谱的监控应当同时看：**KL 分位数、按任务切片的 KL、长度条件下的 KL，以及 reward 提升与 KL 消耗的联合曲线**。
 

@@ -1,6 +1,6 @@
 # DAgger 之后为什么是 RL：把训练分布直接做成部署分布，而不是去追它
 
-> 脉络：承接 08-14（Teacher Forcing 的 exposure bias）与 08-15（Scheduled Sampling / DAgger），并收口 08-02（信用分配）、08-12（importance sampling）与 08-13（KL 信任域）三条线索，回答“模仿学习的终点为什么不是更聪明的模仿，而是换锚到 RL”。
+> 脉络：承接 [[2026-08-14-teacher-forcing-exposure-bias|08-14]]（Teacher Forcing 的 [[exposure-bias-dagger|exposure bias]]）与 [[2026-08-15-scheduled-sampling-dagger-distribution-shift|08-15]]（Scheduled Sampling / DAgger），并收口 [[2026-08-02-token-credit-assignment|08-02]]（[[credit-assignment|信用分配]]）、[[2026-08-12-importance-sampling-hidden-objective|08-12]]（[[importance-sampling|importance sampling]]）与 [[2026-08-13-kl-regularization-trust-region|08-13]]（[[kl-divergence-regularization|KL 信任域]]）三条线索，回答“模仿学习的终点为什么不是更聪明的模仿，而是换锚到 RL”。
 
 顺着 08-14 和 08-15 的思路走下来，DAgger 看似已经把分布错位治好了：模型走到哪，专家就在哪标正确动作。可一旦放到真实大模型后训练或复杂决策任务里，DAgger 立刻撞上两堵硬墙——专家不可能随叫随到，而且你永远不可能靠模仿超越专家。
 
@@ -45,7 +45,7 @@ max  E_{(x,y) ~ D} [ log pi_theta(y|x) ]
 
 期望落在外部给定的数据分布 `D` 上（BC 是专家轨迹，DAgger 是专家重标后的策略状态），模型永远在**追一个外部分布**。
 
-RLHF / PPO 把目标换成了：
+[[rlhf|RLHF]] / [[ppo-clipping|PPO]] 把目标换成了：
 
 ```text
 max  E_{y ~ pi_theta} [ r(x,y) ]  -  beta * KL(pi_theta || pi_ref)
@@ -66,22 +66,22 @@ max  E_{y ~ pi_theta} [ r(x,y) ]  -  beta * KL(pi_theta || pi_ref)
 
 ### 代价账 1：稀疏回报与信用分配（接 08-02）
 
-期望落在 `pi_theta` 上，最贵的地方在回报稀疏：一次工具调用循环跑了几百个 token，最后只返回一个成败信号，梯度 `grad log pi_theta(y|x) * A` 却要把这一个数摊给每个 token。不同算法的差别全在这笔 **credit assignment（信用分配）** 账上：
+期望落在 `pi_theta` 上，最贵的地方在回报稀疏：一次[[tool-use|工具调用]]循环跑了几百个 token，最后只返回一个成败信号，梯度 `grad log pi_theta(y|x) * A` 却要把这一个数摊给每个 token。不同算法的差别全在这笔 **credit assignment（信用分配）** 账上：
 
 - **REINFORCE**：整条轨迹的回报原样乘到每个 token 上，方差巨大；
-- **PPO**：用 critic 估基线算 advantage `A = 回报 - 基线` 降方差，再加 clip 限幅；
-- **GRPO**：同一 prompt 采 `k` 个回答，用组内相对奖励当 `A`，省掉 critic（详见 `2026-08-02-token-credit-assignment.md`）。
+- **PPO**：用 critic 估基线算 [[gae-advantage-estimation|advantage]] `A = 回报 - 基线` 降方差，再加 clip 限幅；
+- **[[grpo|GRPO]]**：同一 prompt 采 `k` 个回答，用组内相对奖励当 `A`，省掉 critic（详见 `2026-08-02-token-credit-assignment.md`）。
 
 方差是 on-policy 的天然税：`pi_theta` 每更新一步就变，旧样本立刻过期；同轨迹 token 高度相关，分摊回报进一步放大噪声。很多人抱怨 PPO 不稳定，大头其实不是 clip 写错了，而是“在策略自己的分布上求期望”本身就贵。
 
 ### 代价账 2：KL 信任域为什么在 RL 里不是装饰（接 08-13）
 
-08-13 把 KL 读成了分布空间的信任域，今天补上另一半：**为什么 SFT/BC 不需要 KL 惩罚，RL 却必须随身携带？**
+08-13 把 KL 读成了分布空间的信任域，今天补上另一半：**为什么 [[instruction-tuning|SFT]]/BC 不需要 KL 惩罚，RL 却必须随身携带？**
 
 - **BC 的目标是分布本身**：`max E log pi_theta` 每一步都在往数据分布靠，目标自带“会说人话的区域”和漂移终点；
-- **RL 的目标是回报**：`max E r` 只告诉你“哪里分更高”，不告诉你“哪里不能去”。没有 KL 锚，策略会一路滑向奖励模型的漏洞区（reward hacking，见 08-01 对 LLM-as-judge / reward model 被迎合的讨论）。
+- **RL 的目标是回报**：`max E r` 只告诉你“哪里分更高”，不告诉你“哪里不能去”。没有 KL 锚，策略会一路滑向奖励模型的漏洞区（reward hacking，见 [[2026-08-01-llm-as-judge-systematic-bias|08-01]] 对 [[llm-as-judge|LLM-as-judge]] / reward model 被迎合的讨论）。
 
-所以 KL 在 RL 里同时干两件事：画**信任域**（别走出奖励模型可信邻域），以及保**支持度**（把策略留在 `pi_ref` 还会说人话的覆盖区内）。这也解释了为什么 SFT 里几乎不提 KL，DPO 把 KL 隐式嵌进 loss，而 PPO 必须显式挂着 KL——三者离“纯回报优化”越近，就越需要外部锚。
+所以 KL 在 RL 里同时干两件事：画**信任域**（别走出奖励模型可信邻域），以及保**支持度**（把策略留在 `pi_ref` 还会说人话的覆盖区内）。这也解释了为什么 SFT 里几乎不提 KL，[[dpo|DPO]] 把 KL 隐式嵌进 loss，而 PPO 必须显式挂着 KL——三者离“纯回报优化”越近，就越需要外部锚。
 
 ---
 

@@ -1,6 +1,6 @@
 # BM25 的 12 分和 Dense 的 0.82，为什么不能直接相加？
 
-> 脉络：RAG / 检索 / Embedding + 统一数学框架 + 端到端闭环。锚定 Cormack, Clarke & Buettcher, *Reciprocal Rank Fusion Outperforms Condorcet and Individual Rank Learning Methods*（SIGIR 2009），承接昨日 RAG 故障定位，将 RRF 放回今天的 BM25 + dense hybrid retrieval 管线重读。
+> 脉络：[[retrieval-augmented-generation|RAG]] / 检索 / [[text-embedding|Embedding]] + 统一数学框架 + 端到端闭环。锚定 Cormack, Clarke & Buettcher, *Reciprocal Rank Fusion Outperforms Condorcet and Individual Rank Learning Methods*（SIGIR 2009），承接[[2026-08-05-rag-evaluation-causal-decomposition|昨日 RAG 故障定位]]，将 [[hybrid-retrieval-rrf|RRF]] 放回今天的 [[sparse-retrieval|BM25]] + [[dense-passage-retrieval|dense]] hybrid retrieval 管线重读。
 
 做混合检索时，同一个文档在两路召回里经常打出这样的分数：
 
@@ -46,7 +46,7 @@ Dense similarity = 0.82
 - **cosine similarity（余弦相似度）**：比较向量夹角；归一化后虽落在有限区间，但有效分布区间高度依赖 embedding 模型与语料。
 - **dot product（点积）**：还受向量模长影响，与余弦相似度都不在同一几何尺度上。
 
-更隐蔽的坑是 **min-max normalization**：把两路分数都压到 `[0, 1]` 并不等于完成了 **score calibration（分数校准）**。min-max 只是把当前候选集的最大值映到 1、最小值映到 0，无法证明两路的 0.8 代表相同置信度；只要候选集里出现一条异常高分文档，其余文档的相对差异就会被整片压扁。
+更隐蔽的坑是 **min-max normalization**：把两路分数都压到 `[0, 1]` 并不等于完成了 **[[probability-calibration|score calibration（分数校准）]]**。min-max 只是把当前候选集的最大值映到 1、最小值映到 0，无法证明两路的 0.8 代表相同置信度；只要候选集里出现一条异常高分文档，其余文档的相对差异就会被整片压扁。
 
 因此，写下 `alpha * dense + (1 - alpha) * BM25` 时必须反问：`alpha` 真的是“语义与字面的业务权重”，还是在暗中补偿两套分数任意的数值尺度？一旦换了 embedding 模型版本，原来的 `alpha` 往往立刻失效。融合不是排序后的小修小补，而是在给不同证据系统分配解释权。
 
@@ -147,13 +147,13 @@ BM25 死死抓住型号与故障码这类低频、高信息 token；dense 抓住
 
 ### 两个常见误区
 
-1. **“有 cross-encoder reranker 了，干嘛还要融合？”**
+1. **“有 [[cross-encoder-reranking|cross-encoder reranker]] 了，干嘛还要融合？”**
    reranker 只能重排有限候选集，不能复活**从未进入候选集**的文档。融合首先承担的是候选覆盖职责：
    ```text
    召回 / 融合：宁可多带几个有希望的候选，控制漏检
    reranker   ：在有限候选里做昂贵精排，控制误排
    ```
-   如果 BM25 top-k 与 dense top-k 在融合前就截得太浅，RRF 再优雅也只是在给两个残缺榜单投票。结合昨日的 RAG 故障定位：先测各路和并集的 evidence recall，再评融合后的 nDCG/MRR，最后看生成答案。
+   如果 BM25 top-k 与 dense top-k 在融合前就截得太浅，RRF 再优雅也只是在给两个残缺榜单投票。结合昨日的 RAG 故障定位：先测各路和并集的 [[rag-evaluation|evidence recall]]，再评融合后的 [[benchmark-evaluation|nDCG/MRR]]，最后看生成答案。
 
 2. **“两路都排第一，肯定是对的。”**
    如果同一份错误知识库被 BM25 和 dense 同时索引，两路一致赞成只代表**检索器共识**，不代表世界真相。RRF 修的是跨分数尺度，不修语料错误、候选缺失和生成器不会用证据。
@@ -204,4 +204,4 @@ BM25 死死抓住型号与故障码这类低频、高信息 token；dense 抓住
 ## 延伸阅读
 
 - Cormack, Clarke & Buettcher, *Reciprocal Rank Fusion Outperforms Condorcet and Individual Rank Learning Methods*（SIGIR 2009）：重点读 RRF 定义与不同融合方法的对照实验。https://doi.org/10.1145/1571941.1572114
-- Nogueira & Cho, *Passage Re-ranking with BERT*：接着看为什么融合之后仍需要 cross-encoder，以及“召回覆盖”和“精排准确”如何分工。https://arxiv.org/abs/1901.04085
+- Nogueira & Cho, *Passage Re-ranking with [[bert|BERT]]*：接着看为什么融合之后仍需要 cross-encoder，以及“召回覆盖”和“精排准确”如何分工。https://arxiv.org/abs/1901.04085

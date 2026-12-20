@@ -1,6 +1,6 @@
 # 两次架构革命都守着同一条边界：让出「路径」，钉死「指南针」
 
-> 脉络：端到端闭环·评测环节 + 模型评估主线——从 AlexNet 与 Transformer 的共同边界切入，看清 LLM-as-judge / RLAIF 如何把评测从“终点打分”变成“闭环控制”。
+> 脉络：端到端闭环·评测环节 + 模型评估主线——从 AlexNet 与 [[transformer-architecture|Transformer]] 的共同边界切入，看清 [[llm-as-judge|LLM-as-judge]] / RLAIF 如何把评测从“终点打分”变成“闭环控制”。
 
 做一个模型迭代时，最容易踩的坑是：换上 LLM-as-judge 跑分，新版本涨了 8 个点，评委写的评语条理清晰、有理有据，上线后用户却觉得答案越来越油滑、爱凑字数、回避关键约束。问题往往不在评委偶尔判错，而在评委本身成了优化目标的一部分。
 
@@ -94,7 +94,7 @@ RNN 预先规定了序列里的信息传递路径（recurrence）：第 100 个�
 先把两种使用强度分开，它们的风险量级不同：
 
 - **LLM-as-judge**：用语言模型比较两个回答，或按 rubric 打分。如果只做离线分析，它影响排行榜和人的发布决策，还不直接改模型参数。
-- **RLAIF（从 AI 反馈中强化学习）**：让 AI 评委生成偏好数据或奖励信号，直接用来训练策略模型。Constitutional AI（Bai et al., 2022）这样描述这个流程：
+- **RLAIF（从 AI 反馈中强化学习）**：让 AI 评委生成偏好数据或奖励信号，直接用来训练策略模型。[[constitutional-ai|Constitutional AI]]（Bai et al., 2022）这样描述这个流程：
 
   > “We sample from the finetuned model, use a model to evaluate which of the two samples is better, and then train a preference model from this dataset of AI preferences.”
 
@@ -119,7 +119,7 @@ RNN 预先规定了序列里的信息传递路径（recurrence）：第 100 个�
 
 评委不再是一把刻度固定的尺，而像一个读过评分细则、会临场发挥、也有固定偏好的考官。
 
-顺便澄清一个常被说满的判断：把这叫做“史上第一次让出指南针”并不准确。GAN 的判别器、对抗训练的对手、早期 RLHF 里的奖励模型，都早就让模型参与评价了。今天真正让风险升级的，是三个条件首次大规模叠加：
+顺便澄清一个常被说满的判断：把这叫做“史上第一次让出指南针”并不准确。GAN 的判别器、对抗训练的对手、早期 [[rlhf|RLHF]] 里的奖励模型，都早就让模型参与评价了。今天真正让风险升级的，是三个条件首次大规模叠加：
 
 1. 评委开始对开放式自然语言任务做广泛裁决；
 2. 评委能写出像人类专家一样的评语，极易让人产生过度信任；

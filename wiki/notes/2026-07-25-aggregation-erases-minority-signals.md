@@ -1,6 +1,6 @@
 # 「平均」如何在编码端和评测端抹掉决定性少数信号
 
-> 脉络：端到端闭环主线，同时串起 RAG / Embedding 与模型评估两条线——把 07-22 的实体 mismatch 和 07-17 的 benchmark 失效还原成同一种结构病灶：过早聚合。
+> 脉络：端到端闭环主线，同时串起 [[retrieval-augmented-generation|RAG]] / [[text-embedding|Embedding]] 与模型评估两条线——把 [[2026-07-22-embedding-entity-mismatch|07-22]] 的实体 mismatch 和 [[2026-07-17-benchmark-failure-distribution|07-17]] 的 [[benchmark-evaluation|benchmark]] 失效还原成同一种结构病灶：过早聚合。
 
 工程里常遇到两件表面毫不相干的怪事：
 
@@ -52,7 +52,7 @@ z = sum_i w_i * x_i
 - 编码端真正想问的是：“query 里那个具体实体，在文档里有没有对应证据？”
 - 评测端真正想问的是：“模型在长尾实体、医疗急症或越权调用上会不会出事？”
 
-这里的 **minority signal（少数信号）** 不是人口学意义上的“少数群体”，而是泛指**频率低、占比小，却对当前决策携带高信息量或高损失的维度**——专名、数字、否定词、急症样本、越权工具调用全算。过早聚合之后，它们失去的不仅是权重，更是作为独立约束被检查的资格。
+这里的 **minority signal（少数信号）** 不是人口学意义上的“少数群体”，而是泛指**频率低、占比小，却对当前决策携带高信息量或高损失的维度**——专名、数字、否定词、急症样本、越权[[tool-use|工具调用]]全算。过早聚合之后，它们失去的不仅是权重，更是作为独立约束被检查的资格。
 
 ---
 
@@ -76,7 +76,7 @@ Query:    苹果公司 2025 年中国区营收下降
 
 单向量接口的麻烦在于，**点积天然允许补偿**：实体维度少掉的分，可以被话题、时间、句式相似度轻松补回来。哪怕不用 mean pooling，换成 `[CLS]`、attention pooling 或其他 learned pooling，只要最终接口仍是一个固定维向量（information bottleneck），并且相关性由单个可补偿标量决定，这个问题就依然存在。
 
-有人会反驳：“足够强的单向量模型配合实体难负例，完全能把实体差异编进去。”这话对了一半——单向量确实能学得更敏感，但区别在于**“模型能不能靠训练勉强学会”**和**“接口结构是否迫使它单独结算”**。对照三种表示方式就很清楚：
+有人会反驳：“足够强的单向量模型配合实体[[hard-negatives-mining|难负例]]，完全能把实体差异编进去。”这话对了一半——单向量确实能学得更敏感，但区别在于**“模型能不能靠训练勉强学会”**和**“接口结构是否迫使它单独结算”**。对照三种表示方式就很清楚：
 
 | 方法 | 聚合时机 | 实体如何发言 |
 |---|---|---|
@@ -84,7 +84,7 @@ Query:    苹果公司 2025 年中国区营收下降
 | SPLADE / BM25 | 保留词表维 | 实体 exact match 拥有独立维度 |
 | ColBERT MaxSim | 保留逐 token 向量 | query 的实体 token 单独去找最强证据 |
 
-也要清醒一点：SPLADE 和 ColBERT 的最终总分依然在做求和，只是把补偿推迟了，并没有消灭补偿。只要业务要求“实体错了必须一票否决”，工程上就得在检索前后补上 lexical filter、metadata constraint、entity linker 或确定性规则校验。
+也要清醒一点：[[splade|SPLADE]] 和 [[colbert|ColBERT]] 的最终总分依然在做求和，只是把补偿推迟了，并没有消灭补偿。只要业务要求“实体错了必须一票否决”，工程上就得在检索前后补上 lexical filter、metadata constraint、entity linker 或确定性规则校验。
 
 ---
 
@@ -198,7 +198,7 @@ B              94%               75%            92.1%
 
 ## 延伸阅读与来源
 
-- **检索侧**：Khattab & Zaharia, *ColBERT*（arXiv:2004.12832）——带着一个问题重看 MaxSim：它让每个 query token 独立验收之后，哪些关系信息仍会被最终求和抹掉？
+- **检索侧**：Khattab & Zaharia, *ColBERT*（arXiv:2004.12832）——带着一个问题重看 [[colbert-retrieval|MaxSim]]：它让每个 query token 独立验收之后，哪些关系信息仍会被最终求和抹掉？
 - **评测侧**：Chen et al., *Slice-Based Learning*（KDD 2019）——看如何同时优化总体性能与关键切片。
 - **风险侧**：Sagawa et al., *Distributionally Robust Neural Networks for Group Shifts*（arXiv:1911.08731）——对比“优化平均风险”与“保证 worst-group risk”的目标函数差异。
 - **动手一步**：给当前 RAG 评测集加一个 `entity_swap` 切片，把 overall Recall@K、切片 Recall@K 和主体错配率并排报出来，先看清“平均”埋住了什么，再决定改模型还是加硬约束。

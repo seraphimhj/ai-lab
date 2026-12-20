@@ -1,6 +1,6 @@
 # InfoNCE 与 KL loss 同时训练，到底冗余吗？
 
-> 脉络：承接「统一数学框架」与 RAG / Embedding 主线，直接回答“InfoNCE 和 KL loss 叠在一起训，是不是在做重复功”。
+> 脉络：承接「统一数学框架」与 [[retrieval-augmented-generation|RAG]] / [[text-embedding|Embedding]] 主线，直接回答“[[infonce-contrastive-learning|InfoNCE]] 和 KL loss 叠在一起训，是不是在做重复功”。
 
 在检索与 Embedding 训练里，一个常见写法是把 `InfoNCE` 和 `KL divergence` 加权拼成一个总 loss：`L_total = L_InfoNCE + lambda * L_KL`。写完之后往往心里发虚：InfoNCE 展开来本来就是 softmax 交叉熵，交叉熵和 KL 只差一个常数熵，那这两个 loss 叠在一起，到底是在互补，还是只是把同一个梯度算了两遍？
 
@@ -48,7 +48,7 @@ InfoNCE = 目标为 one-hot 的 KL
 
 - **InfoNCE**：强调对比任务构造（1 个正样本 vs 若干负样本）以及互信息下界的历史来源。
 - **Cross-Entropy**：强调可直接优化的损失形式。
-- **KL divergence**：强调两个概率分布之间的距离解释。
+- **[[kl-divergence-regularization|KL divergence]]**：强调两个概率分布之间的距离解释。
 
 讨论“InfoNCE 与 KL 是否不同”时，必须先指明说的是公式、目标分布，还是数据构造——否则很容易被名字带偏。
 
@@ -61,7 +61,7 @@ InfoNCE 对一个 query 的核心要求只有一个：**在当前候选集合里
 这带来三个直接的工程后果：
 
 1. **监督是集合相对的**：同一个正样本，塞进不同的负样本集合，算出来的梯度完全不同。
-2. **难负样本（hard negatives）主导梯度**：已经拉得很远的负样本几乎不贡献梯度，真正推动参数更新的是那些容易和正样本混淆的候选。
+2. **难负样本（[[hard-negatives-mining|hard negatives]]）主导梯度**：已经拉得很远的负样本几乎不贡献梯度，真正推动参数更新的是那些容易和正样本混淆的候选。
 3. **batch 构造就是隐含课程表**：SimCLR 用同一张图的两种增强做正对、batch 内其他图做负对；Sentence-BERT 常用句对加 in-batch negatives；E5 通过弱监督文本对加指令前缀，让不同检索任务共享同一表示空间。因此两套训练哪怕都写着 InfoNCE，只要负样本采样分布不同，学出来的能力就不是一回事。
 
 另外，**temperature 不是装饰超参**：
@@ -86,7 +86,7 @@ L_KL = KL(t || student)
 
 - **细粒度相关性**：不仅告诉学生谁赢了，还告诉它赢了多少、第二名有多接近。
 - **暗知识（dark knowledge）**：哪些候选在语义上彼此接近。
-- **概率校准（calibration）**：让输出分数不仅排序对，还能表达可信度。
+- **[[probability-calibration|概率校准]]（calibration）**：让输出分数不仅排序对，还能表达可信度。
 
 但使用“KL”这个词时必须先对齐：**KL 到底算在哪个分布上？**
 
@@ -119,7 +119,7 @@ InfoNCE：人工标签指定 d1 为正样本
 KL：cross-encoder 教师给出 d1 = 0.55, d2 = 0.40
 ```
 
-InfoNCE 守住明确标注的排序锚点，KL 让双塔学生吸收教师对次相关文档 `d2` 的软判断，两者确实互补。但风险在于：如果教师本身质量差或领域错位，KL 会把教师的偏差一起蒸馏进来。互补不等于稳赚，而是多请了一位可能犯错的老师。
+InfoNCE 守住明确标注的排序锚点，KL 让[[dense-passage-retrieval|双塔]]学生吸收教师对次相关文档 `d2` 的软判断，两者确实互补。但风险在于：如果教师本身质量差或领域错位，KL 会把教师的偏差一起蒸馏进来。互补不等于稳赚，而是多请了一位可能犯错的老师。
 
 ### 案例 C：明显不冗余
 
@@ -185,7 +185,7 @@ KL 新增的信息是：______
 
 - **InfoNCE**：目标是离散标签，学“谁应该赢”，以当前候选集合为参照。
 - **Margin MSE**：目标是连续教师分差，学“应该赢多少”，让 student 的正负分差逼近 teacher 的分差。
-- **DPO**：目标是人类偏好对，让 chosen 相对 rejected 的隐式奖励差拉大，并以 reference policy 的 log-ratio 作为锚点。
+- **[[dpo|DPO]]**：目标是人类偏好对，让 chosen 相对 rejected 的隐式奖励差拉大，并以 reference policy 的 log-ratio 作为锚点。
 
 形状相似，但信息量与约束结构并不等价。
 

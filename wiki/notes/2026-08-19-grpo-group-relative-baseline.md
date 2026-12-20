@@ -1,10 +1,10 @@
 # 从 GAE 到 GRPO：不用 Critic，不等于没有基线
 
-> 脉络：承接 08-18 的 GAE。追问一个具体问题——GRPO 拿掉 value model 之后，优势信号究竟从哪来，又把成本和误差搬到了哪里？
+> 脉络：承接 [[2026-08-18-gae-advantage-bias-variance|08-18]] 的 [[gae-advantage-estimation|GAE]]。追问一个具体问题——[[grpo|GRPO]] 拿掉 value model 之后，优势信号究竟从哪来，又把成本和误差搬到了哪里？
 
 DeepSeekMath 和 DeepSeek-R1 带火 GRPO 后，最常听到的总结是“GRPO 扔掉了 Critic，省了一半显存”。这话本身没错，但很容易让人误以为 GRPO 连 baseline 也一起省了。事实恰恰相反：没有 baseline 的策略梯度方差大到根本训不动，GRPO 只是换了一种方式回答“这道题本来能拿多少分”。
 
-**一句话结论**：GRPO 不是“无 critic 的 PPO 换皮”，而是把“用 value model 跨时间估优势”改写成“对同一 prompt 并行采样一组回答、用组内相对奖励当 baseline”；它省掉了 critic 的训练与显存成本，却把可靠性押在了采样组质量和奖励排序上。
+**一句话结论**：GRPO 不是“无 critic 的 [[ppo-clipping|PPO]] 换皮”，而是把“用 value model 跨时间估优势”改写成“对同一 prompt 并行采样一组回答、用组内相对奖励当 baseline”；它省掉了 critic 的训练与显存成本，却把可靠性押在了采样组质量和奖励排序上。
 
 ```text
 REINFORCE：回报直接乘梯度，方差极大
@@ -41,7 +41,7 @@ A_t     = delta_t + gamma * lambda * delta_{t+1} + ...
 
 GAE 的比较轴是：**当前动作的实际后果 vs critic 对当前状态的预期**。
 
-GRPO 面向可整段打分的回答。对同一个 prompt `x`，从旧策略采样 `G` 条回答 `y_1, ..., y_G`，由验证器或奖励模型打出标量分数 `r_1, ..., r_G`，再用组内统计量构造优势：
+GRPO 面向可整段打分的回答。对同一个 prompt `x`，从旧策略采样 `G` 条回答 `y_1, ..., y_G`，由验证器或[[rlhf|奖励模型]]打出标量分数 `r_1, ..., r_G`，再用组内统计量构造优势：
 
 ```text
 A_i = (r_i - mean(r_1 ... r_G)) / (std(r_1 ... r_G) + epsilon)
@@ -49,7 +49,7 @@ A_i = (r_i - mean(r_1 ... r_G)) / (std(r_1 ... r_G) + epsilon)
 
 GRPO 的比较轴变成了：**这条回答的得分 vs 同一道题上同一策略其他回答的平均表现**。
 
-它和对比学习里的 InfoNCE 长得很像——都在局部集合内做相对竞争，弱化绝对尺度；但两者不能画等号：InfoNCE 比较表示相似度、优化分类式目标，GRPO 比较策略样本的奖励、优化策略梯度。
+它和[[infonce-contrastive-learning|对比学习]]里的 InfoNCE 长得很像——都在局部集合内做相对竞争，弱化绝对尺度；但两者不能画等号：InfoNCE 比较表示相似度、优化分类式目标，GRPO 比较策略样本的奖励、优化策略梯度。
 
 ---
 
@@ -68,7 +68,7 @@ ratio_t     = pi_new(token_t | prefix) / pi_old(token_t | prefix)
 objective_t = min(ratio_t * A_i, clipped(ratio_t) * A_i)
 ```
 
-这里能看清一个经常被忽略的事实：**GRPO 拿掉了 critic，并没有顺手解决 token-level credit assignment。** 整段回答得 1 分，沿途所有 token 一起沾光；究竟是哪一步推导立了功、哪一步纯属废话，序列级广播根本分不出来。
+这里能看清一个经常被忽略的事实：**GRPO 拿掉了 critic，并没有顺手解决 token-level [[credit-assignment|credit assignment]]。** 整段回答得 1 分，沿途所有 token 一起沾光；究竟是哪一步推导立了功、哪一步纯属废话，序列级广播根本分不出来。
 
 ---
 

@@ -1,6 +1,6 @@
 # GAE 到底在估计什么？——PPO 更新前那笔被忽略的优势账
 
-> 脉络：承接 08-17 的 PPO clipping。clip 只管“一批旧数据最多把策略推多远”，GAE 决定的是上游更关键的一步——“这批数据究竟告诉我们哪个动作该奖励多少”。来源：John Schulman et al., *High-Dimensional Continuous Control Using Generalized Advantage Estimation* (2015)。
+> 脉络：承接 [[2026-08-17-ppo-clipping-stale-policy-data|08-17]] 的 [[ppo-clipping|PPO]] clipping。clip 只管“一批旧数据最多把策略推多远”，[[gae-advantage-estimation|GAE]] 决定的是上游更关键的一步——“这批数据究竟告诉我们哪个动作该奖励多少”。来源：John Schulman et al., *High-Dimensional Continuous Control Using Generalized Advantage Estimation* (2015)。
 
 PPO 训练一不稳，很多人的第一反应就是调 `clip epsilon` 或砍学习率。但把整条数据链摆出来看就知道，`clip` 站在最下游：
 
@@ -69,7 +69,7 @@ A_hat_t^GAE(gamma, lambda)
 
 一个动作的后果往往不会立刻显现。GAE 允许后面几步出现的“比预期好/坏”沿着时间倒流回来追责，但按 `(gamma * lambda)^k` 衰减，避免遥远未来的噪声无限等权倒灌。
 
-把 `lambda` 只叫“平滑系数”会遮住本质——它真正决定的是 **effective horizon（有效视野）**，即一份证据沿时间链向前传多远后影响可以忽略。这和 RAG 选 chunk / window 大小是同一个形状：窗口太短，看不到远处证据；窗口太长，把噪声也一起拖了回来。`lambda` 就是时间维上的检索窗口。
+把 `lambda` 只叫“平滑系数”会遮住本质——它真正决定的是 **effective horizon（有效视野）**，即一份证据沿时间链向前传多远后影响可以忽略。这和 [[retrieval-augmented-generation|RAG]] 选 chunk / window 大小是同一个形状：窗口太短，看不到远处证据；窗口太长，把噪声也一起拖了回来。`lambda` 就是时间维上的检索窗口。
 
 如果最终 reward 只在长任务结束时出现，把 `lambda` 设得很小，早期关键动作就很难直接收到终局信号，只能等 critic 把终局价值一站一站往前搬运——critic 还没学好时，早期动作长期拿不到正确优势；反过来 `lambda` 设得很大，终局信号虽能直达，整条轨迹沿途的随机波动也全灌了进来。
 
@@ -118,7 +118,7 @@ A_hat_t = 1.0 + 0.9 * 0.4 + 0.9^2 * (-0.2)
 4. `lambda` 与任务的奖励延迟跨度不匹配；
 5. advantage normalization 掩盖了不同任务或不同长度样本的尺度差异。
 
-这也顺带把 PPO 和 DPO 的另一层分界点透了：DPO 的成对偏好数据已经替你标好了“chosen 相对 rejected 应上升”的方向；PPO 则必须在交互轨迹里自己算每一步的相对功劳，GAE 正是 PPO 为这笔功劳账付出的估计成本。
+这也顺带把 PPO 和 [[dpo|DPO]] 的另一层分界点透了：DPO 的成对偏好数据已经替你标好了“chosen 相对 rejected 应上升”的方向；PPO 则必须在交互轨迹里自己算每一步的相对功劳，GAE 正是 PPO 为这笔功劳账付出的估计成本。
 
 ---
 
@@ -144,7 +144,7 @@ reward 不升
 
 ## 延伸思考
 
-如果一个 Agent 的最终成功依赖 30 步工具调用，而中途观察既有随机噪声又可能被脏上下文污染，**我们怎么区分“早期动作真的无功”还是“GAE / critic 根本没把终局信用传回来”？** 这单靠调大 `lambda` 答不上来，必须把优势估计与因果归因、过程监督、状态可观测性放到同一张图里看。
+如果一个 [[agent-loop-taor|Agent]] 的最终成功依赖 30 步[[tool-use|工具调用]]，而中途观察既有随机噪声又可能被脏上下文污染，**我们怎么区分“早期动作真的无功”还是“GAE / critic 根本没把终局信用传回来”？** 这单靠调大 `lambda` 答不上来，必须把优势估计与因果归因、过程监督、状态可观测性放到同一张图里看。
 
 ## 术语速查
 

@@ -1,13 +1,13 @@
 # Embedding 为什么会认错实体？
 
-> 脉络：RAG / 检索 / Embedding 主线——专名、型号、数字这类低频高信息 token 在 dense 单向量检索里为什么容易丢，以及如何从词表、匹配、训练三处补回来。
+> 脉络：[[retrieval-augmented-generation|RAG]] / 检索 / [[text-embedding|Embedding]] 主线——专名、型号、数字这类低频高信息 token 在 dense 单向量检索里为什么容易丢，以及如何从词表、匹配、训练三处补回来。
 
 做 RAG 检索时，几乎每个人都遇过这种抓狂的 case：用户问 `A 公司 2025 年营收是多少？`，库里有两篇文档：
 
 - D1：`B 公司发布 2025 年财报，全年营收……`
 - D2：`A 公司发布 2024 年财报，全年营收……`
 
-结果 dense embedding 经常把 D1 排在 D2 前面，甚至稳居 top-1。直觉会让人骂一句“模型连 A 和 B 都分不清”，但根因通常不是模型不认识这两个名字，而是**系统把整段文本压成一个相似度分数时，话题相似压过了身份差异**。要修这个问题，hybrid exact-match、late interaction 和 entity-aware hard negatives 分别从词表层、匹配层和训练目标层把身份信号补回来。
+结果 dense embedding 经常把 D1 排在 D2 前面，甚至稳居 top-1。直觉会让人骂一句“模型连 A 和 B 都分不清”，但根因通常不是模型不认识这两个名字，而是**系统把整段文本压成一个相似度分数时，话题相似压过了身份差异**。要修这个问题，hybrid exact-match、[[colbert-retrieval|late interaction]] 和 entity-aware [[hard-negatives-mining|hard negatives]] 分别从词表层、匹配层和训练目标层把身份信号补回来。
 
 ```text
 输入文本
@@ -70,7 +70,7 @@ tokenization -> contextual encoding -> pooling -> similarity objective
 
 ## 三、修法一：hybrid exact-match，在词表层保住身份
 
-Hybrid retrieval（混合检索）最直接，同时算两路分数再融合：
+[[hybrid-retrieval-rrf|Hybrid retrieval]]（混合检索）最直接，同时算两路分数再融合：
 
 ```text
 final_score = alpha * dense_score + beta * sparse_score
@@ -81,7 +81,7 @@ final_score = alpha * dense_score + beta * sparse_score
 - **dense score**：兜住同义改写、语义近邻和表达变化；
 - **sparse score**：钉住专名、型号、代码、数字这类字面锚点。
 
-BM25 直接靠词项重合打分；SPLADE 则是把上下文语义投回词表空间——哪怕原文没出现某个词，模型也可能点亮相关词项，但结果仍是可走倒排索引的稀疏表示。两者都是在 dense 单向量之外，单独开出一条“身份通道”：
+[[sparse-retrieval|BM25]] 直接靠词项重合打分；[[splade|SPLADE]] 则是把上下文语义投回词表空间——哪怕原文没出现某个词，模型也可能点亮相关词项，但结果仍是可走倒排索引的稀疏表示。两者都是在 dense 单向量之外，单独开出一条“身份通道”：
 
 ```text
 单向量语义通道 ------------------+
@@ -99,7 +99,7 @@ BM25 直接靠词项重合打分；SPLADE 则是把上下文语义投回词表�
 
 ## 四、修法二：late interaction，把交互推迟到 token 级
 
-Dense bi-encoder 的压缩发生得太早：
+Dense [[dense-passage-retrieval|bi-encoder]] 的压缩发生得太早：
 
 ```text
 Dense single-vector:
@@ -109,7 +109,7 @@ Late interaction (ColBERT):
   所有 token -> 分别保留 -> 检索时逐 token 匹配 -> 再汇总
 ```
 
-ColBERT 类 late interaction（后期交互）模型为 query 和 document 保留多个 token 向量，检索时用 MaxSim 打分：对 query 里的每个 token，去文档的所有 token 里找最相似的那一个，最后把这些最高分加起来：
+[[colbert|ColBERT]] 类 late interaction（后期交互）模型为 query 和 document 保留多个 token 向量，检索时用 MaxSim 打分：对 query 里的每个 token，去文档的所有 token 里找最相似的那一个，最后把这些最高分加起来：
 
 ```text
 score(q, d) = sum_i max_j sim(q_i, d_j)
@@ -120,7 +120,7 @@ score(q, d) = sum_i max_j sim(q_i, d_j)
 **代价也很实在**：
 
 - 每篇文档要存整套 token 向量，存储开销成倍上升；
-- 检索和重排比单向量 MIPS 复杂得多；
+- 检索和[[cross-encoder-reranking|重排]]比单向量 MIPS 复杂得多；
 - MaxSim 仍不是完整 cross-encoder，没有在 query 和 document 之间重跑全量 self-attention，对复杂关系约束依然有限；
 - 如果 tokenizer 把罕见实体切得太碎，实体信号还是会发散。
 
@@ -135,7 +135,7 @@ score(q, d) = sum_i max_j sim(q_i, d_j)
 - **easy negative**：某场足球比赛报道；
 - **entity-hard negative**：`B 公司 2025 年财报`。
 
-只用 easy negative 时，模型靠区分“财报 vs 足球”就能把 loss 降得很漂亮，毫无动力分辨 A 和 B。换上 entity-aware hard negative（实体感知难负例）后，话题、句式、年份、关系全被控制住了，**唯一能用来区分正负的只剩实体身份**。此时 InfoNCE / softmax 对比损失才会把梯度精准压到薄弱处：
+只用 easy negative 时，模型靠区分“财报 vs 足球”就能把 loss 降得很漂亮，毫无动力分辨 A 和 B。换上 entity-aware hard negative（实体感知难负例）后，话题、句式、年份、关系全被控制住了，**唯一能用来区分正负的只剩实体身份**。此时 [[infonce-contrastive-learning|InfoNCE]] / softmax 对比损失才会把梯度精准压到薄弱处：
 
 ```text
 希望：score(query, A-company-doc) > score(query, B-company-doc)
@@ -235,7 +235,7 @@ Embedding 训练一直在隐式回答一个问题：**输入怎么变，文本�
 
 ## 延伸阅读
 
-下一篇最值得接着看 **ColBERT 的 MaxSim 与 MUVERA 的 Fixed Dimensional Encoding**：多向量保留 token 信号能救实体，但存储账有多贵？MUVERA 又是如何把多向量检索近似编译回固定维单向量，同时尽量保住 late interaction 优势的？
+下一篇最值得接着看 **ColBERT 的 MaxSim 与 [[muvera-fde|MUVERA]] 的 Fixed Dimensional Encoding**：多向量保留 token 信号能救实体，但存储账有多贵？MUVERA 又是如何把多向量检索近似编译回固定维单向量，同时尽量保住 late interaction 优势的？
 
 参考入口：
 

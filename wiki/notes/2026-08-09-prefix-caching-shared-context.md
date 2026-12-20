@@ -1,10 +1,10 @@
 # 同一段系统提示词，为什么还要算一千遍？——Prefix Caching 与共享上下文的复用边界
 
-> 脉络：推理系统 + Agent / 上下文工程 + 端到端闭环。承接 07-14 的“单请求 KV cache”，推进到“跨请求复用”：上下文越写越长，不只改变模型行为，也在直接改写 serving 的算力账与调度方式。
+> 脉络：推理系统 + [[agent-loop-taor|Agent]] / [[context-engineering|上下文工程]] + 端到端闭环。承接 [[2026-07-14-kv-cache-paged-attention|07-14]] 的“单请求 [[kv-cache-paged-attention|KV cache]]”，推进到“跨请求复用”：上下文越写越长，不只改变模型行为，也在直接改写 serving 的算力账与调度方式。
 
 一个企业级 Agent 每次请求动辄带上 3K token 系统规则、5K token 工具 schema、10K token 领域手册，外加 2K token 的用户问题。一百个请求进来，如果各自独立算一遍 prefill，系统要处理 2,000K input tokens——其中 90% 是完全一模一样的内容。
 
-**Prefix caching** 解决的正是这笔重复账：把多个请求完全相同的 token 前缀产生的 KV 状态只算一次、跨请求复用。但它省掉的是 **prefill 计算**而非 **decode 计算**；复用成立的前提也不是“两段话意思差不多”，而是模型、token、位置及相关执行条件全部精确兼容。
+**[[prefix-caching|Prefix caching]]** 解决的正是这笔重复账：把多个请求完全相同的 token 前缀产生的 KV 状态只算一次、跨请求复用。但它省掉的是 **prefill 计算**而非 **decode 计算**；复用成立的前提也不是“两段话意思差不多”，而是模型、token、位置及相关执行条件全部精确兼容。
 
 ```text
 输入 token --------------------------> 首个输出 token -> 后续输出
@@ -84,14 +84,14 @@ A: You must answer concisely.
 B: Keep your answers brief.
 ```
 
-Prefix cache 不是 embedding 检索，绝不能因为语义相近就拿 B 的 KV 冒充 A。它和编译器的**公共子表达式消除（CSE）**是同一个逻辑：靠的是 **referential stability（引用稳定性）**——完全相同的输入在相同条件下产生可复用的中间状态。
+Prefix cache 不是 [[text-embedding|embedding]] 检索，绝不能因为语义相近就拿 B 的 KV 冒充 A。它和编译器的**公共子表达式消除（CSE）**是同一个逻辑：靠的是 **referential stability（引用稳定性）**——完全相同的输入在相同条件下产生可复用的中间状态。
 
 工程上，精确复用通常要求同时满足：
 
 - 同一模型及权重版本；
 - 同一 tokenizer 与 chat template；
 - 兼容的位置编码与起始位置；
-- 兼容的 adapter / LoRA 等运行配置；
+- 兼容的 adapter / [[lora|LoRA]] 等运行配置；
 - 不违反安全隔离策略。
 
 这也直接决定了 prompt 排布的生死线——只要在共享前缀中间插一个动态字段，插入点之后全部失去复用：
@@ -149,7 +149,7 @@ ROOT
 - 领域手册按版本发布，而非每次动态重排全文；
 - 个性化记忆放到共享前缀之后。
 
-一个反直觉的事实是：**RAG 检索出的文档即便高频重复，也未必自然形成 prefix hit**。只要每个请求召回的文档集合或排序不同，分叉点就会非常靠前。要提高复用，可以设计稳定的公共知识前缀或 cache-aware document ordering，但排序首要服从答案质量，不能为了凑缓存命中把关键证据塞到模型容易忽略的中间位置。
+一个反直觉的事实是：**[[retrieval-augmented-generation|RAG]] 检索出的文档即便高频重复，也未必自然形成 prefix hit**。只要每个请求召回的文档集合或排序不同，分叉点就会非常靠前。要提高复用，可以设计稳定的公共知识前缀或 cache-aware document ordering，但排序首要服从答案质量，不能为了凑缓存命中把关键证据塞到模型容易忽略的中间位置。
 
 ---
 
@@ -203,5 +203,5 @@ Prompt 结构与版本策略 -> 共享前缀长度与更新频率 -> cache 命�
 ## 延伸阅读
 
 - **SGLang RadixAttention**：看它如何把多请求的共享前缀组织成 radix tree 并在调度中复用 KV。
-- **vLLM Automatic Prefix Caching 文档**：重点看 block hash 组成、完整 block 才能缓存的粒度约束，以及 cache-aware routing 与负载均衡的权衡。
+- **[[vllm|vLLM]] Automatic Prefix Caching 文档**：重点看 block hash 组成、完整 block 才能缓存的粒度约束，以及 cache-aware routing 与负载均衡的权衡。
 - 落地到自己的 Agent 前，先埋点观察三项分布：`可缓存前缀长度 / 总输入长度`、实际 cache hit token 数、命中后 TTFT 的变化——三项合看，才能确认复用是否真的穿透到了用户体验。

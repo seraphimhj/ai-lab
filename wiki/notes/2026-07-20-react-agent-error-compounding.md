@@ -1,6 +1,6 @@
 # Agent 的多步闭环：误差如何在 ReAct 循环里复合
 
-> 脉络：端到端闭环·偏差传导与 Agent / 上下文工程主线；不只介绍 ReAct 流程，而是追踪一个小偏差如何顺着 `Thought → Action → Observation → Context` 回灌放大，以及 context engineering 应该在哪些接口设闸门。
+> 脉络：端到端闭环·偏差传导与 [[agent-loop-taor|Agent]] / [[context-engineering|上下文工程]]主线；不只介绍 [[react-agent|ReAct]] 流程，而是追踪一个小偏差如何顺着 `Thought → Action → Observation → Context` 回灌放大，以及 context engineering 应该在哪些接口设闸门。
 > 参考：Yao et al., *ReAct: Synergizing Reasoning and Acting in Language Models*, ICLR 2023, arXiv:2210.03629。
 
 做 Agent 时大家都很熟悉一个反直觉现象：单步评测准确率已经做到 95%，结果跑一个 20 步的长任务，成功率直接跌到三成多；更糟的是，Agent 最后常常交出一份“有方法名、有数字、有引用 URL”、看起来逻辑自洽但全盘皆错的报告。
@@ -65,7 +65,7 @@ P(S_H) = p_1 * p_2 * ... * p_H
 
 现实比这张表更残酷：一旦第一步偏了，后续条件可靠率往往不是维持 `p`，而是暴跌成更低的 `q`——因为模型会拿着错误实体去搜资料、拿着错误摘要做规划。
 
-另外要注意，**horizon（任务视界）不是工具调用次数本身，而是必须串行成立且没有恢复余地的关键门数量**。把 20 次机械分页读取合成一次批量调用，能缩短有效 horizon；多加两步独立校验虽然让总步数变长，却可能把有效 horizon 和不可恢复的错误暴露面打下来。
+另外要注意，**horizon（任务视界）不是[[tool-use|工具调用]]次数本身，而是必须串行成立且没有恢复余地的关键门数量**。把 20 次机械分页读取合成一次批量调用，能缩短有效 horizon；多加两步独立校验虽然让总步数变长，却可能把有效 horizon 和不可恢复的错误暴露面打下来。
 
 ---
 
@@ -105,7 +105,7 @@ Step 8 Action:      输出结论并附上二手文章 URL。
 ## 四、ReAct 论文的实证教训：接地消了幻觉，却引来搜索与循环病
 
 ReAct 论文在 HotpotQA 上抽样人工分析了失败轨迹（表 2）：
-- **CoT** 失败案例里 **56%** 是 hallucination；
+- **[[chain-of-thought|CoT]]** 失败案例里 **56%** 是 hallucination；
 - **ReAct** 的 hallucination 降到 **0%**，但 **47%** 死于 reasoning error，**23%** 死于 search result error（无信息搜索直接让推理脱轨，模型很难重新组织思路），并且出现特有的高频故障——**重复先前的 thought 和 action，卡死在循环里**。
 
 （注：上述比例来自特定抽样分析，不能直接外推为所有 Agent 的通用故障率。）

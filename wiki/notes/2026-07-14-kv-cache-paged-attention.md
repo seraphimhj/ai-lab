@@ -1,6 +1,6 @@
 # 为什么生成比训练慢：KV cache 的内存账与 PagedAttention
 
-> 脉络：推理系统专题；把“自回归 decode 为何慢 → KV cache 为何吃光显存 → PagedAttention 究竟省了什么 → 吞吐如何上来”串成一条因果链。
+> 脉络：推理系统专题；把“自回归 decode 为何慢 → [[kv-cache-paged-attention|KV cache]] 为何吃光显存 → PagedAttention 究竟省了什么 → 吞吐如何上来”串成一条因果链。
 > 参考：Kwon et al., *Efficient Memory Management for Large Language Model Serving with PagedAttention*, SOSP 2023, arXiv:2309.06180。
 
 线上部署大模型时，最直观的困惑往往是：明明推理只做前向传播、不用算梯度，为什么按 token 吞吐算，生成阶段（decode）反而很难把 GPU 算力吃满？更反直觉的是，我们明明加了 KV cache 避免重复计算，结果显存却先被 KV cache 撑爆，batch 根本开不大。
@@ -35,7 +35,7 @@ decode：逐 token 串行依赖
 
 ## 二、算一笔 70B 模型的 KV cache 显存账
 
-以常见的 Llama 2 70B 架构为例（80 层、8 个 KV heads 用了 GQA、每个 head 维度 128、K 和 V 各一份、FP16/BF16 每元素 2 bytes）：
+以常见的 [[llama|Llama]] 2 70B 架构为例（80 层、8 个 KV heads 用了 GQA、每个 head 维度 128、K 和 V 各一份、FP16/BF16 每元素 2 bytes）：
 
 ```text
 单 token KV cache
@@ -97,7 +97,7 @@ GPU 物理显存：        [P7] [P1] [P8] [P3]
 
 代价也很明确：多了间接寻址、block table 管理和定制化的 attention kernel。它不是免费午餐，而是用一层轻量索引换回显存利用率。
 
-> **顺手区分一个容易混淆的概念**：RAG 里的 chunking 和 PagedAttention 的 blocking 看起来都是“切块 + 索引”，但目标完全相反——chunking 是为了**语义选择**（问“哪些块相关”），blocking 是为了**物理分配**（问“这些块放哪儿”）。
+> **顺手区分一个容易混淆的概念**：[[retrieval-augmented-generation|RAG]] 里的 chunking 和 PagedAttention 的 blocking 看起来都是“切块 + 索引”，但目标完全相反——chunking 是为了**语义选择**（问“哪些块相关”），blocking 是为了**物理分配**（问“这些块放哪儿”）。
 
 ---
 
@@ -113,7 +113,7 @@ KV 浪费骤降（有效占比从 20.4%–38.2% 提到 ~96.3%）
   → 单 token 分摊的权重搬运成本下降 → 吞吐上升
 ```
 
-在论文的实验条件下，vLLM 在相近延迟下相对当时的 FasterTransformer 和 Orca 取得 **2–4 倍吞吐提升**，尤其在长序列、大模型和复杂 decoding 场景下收益更突出。
+在论文的实验条件下，[[vllm|vLLM]] 在相近延迟下相对当时的 FasterTransformer 和 Orca 取得 **2–4 倍吞吐提升**，尤其在长序列、大模型和复杂 decoding 场景下收益更突出。
 
 但有两个硬边界必须记牢：
 
@@ -121,7 +121,7 @@ KV 浪费骤降（有效占比从 20.4%–38.2% 提到 ~96.3%）
 2. **它没有打破自回归的串行依赖**：下一个 token 依然要等上一个；它优化的是历史状态管理与并发密度，而不是把 decode 变成训练式全并行。
 
 **压力测试**：既然现代模型都上了 GQA（70B 在 4K 上下文单请求只需 1.25 GiB），PagedAttention 还有那么关键吗？
-GQA 确实砍掉了单 token 有效状态的大头，但它没改变三件事：高并发下 1.25 GiB 会线性放大；上下文拉到 32K 又会再涨 8 倍；output 长度依然不可预知，预留与碎片照样存在。不过这个反驳也有价值——**如果业务是短上下文、低并发、KV 量化充分且显存富余，系统会从 memory-bound 退回 compute-bound，PagedAttention 的边际收益自然会变小**（论文自己也观察到了这一点）。
+GQA 确实砍掉了单 token 有效状态的大头，但它没改变三件事：高并发下 1.25 GiB 会线性放大；上下文拉到 32K 又会再涨 8 倍；output 长度依然不可预知，预留与碎片照样存在。不过这个反驳也有价值——**如果业务是短上下文、低并发、KV [[model-quantization|量化]]充分且显存富余，系统会从 memory-bound 退回 compute-bound，PagedAttention 的边际收益自然会变小**（论文自己也观察到了这一点）。
 
 ---
 

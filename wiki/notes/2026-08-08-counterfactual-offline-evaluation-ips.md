@@ -1,6 +1,6 @@
 # 离线高分为什么可能让 Agent 上线变差？——反事实评估与 IPS
 
-> 脉络：模型评估 + Agent / 工具使用 + 端到端闭环。补齐一个常被漏掉的环节：线上日志不是客观考卷，而是旧策略主动选择后留下的数据。
+> 脉络：[[benchmark-evaluation|模型评估]] + [[agent-loop-taor|Agent]] / [[tool-use|工具使用]] + [[agent-feedback-loop|端到端闭环]]。补齐一个常被漏掉的环节：线上日志不是客观考卷，而是旧策略主动选择后留下的数据。
 
 很多团队评估新版 Agent 时，习惯把新策略放到历史线上日志上跑一遍：看它建议的动作是否和高回报日志一致，分数高就准备上线，结果上线后指标反而跌了。
 
@@ -55,7 +55,7 @@ V_IPS(pi) = average over logged events of [ pi(a_i | x_i) / mu(a_i | x_i) ] * r_
 
 一句话概括：**IPS 不只问“这个动作拿了多少回报”，还问“旧策略选中它有多罕见”。**
 
-它和 off-policy reinforcement learning 里的 **importance sampling（重要性采样）** 是同一副数学骨架：数据来自 `mu`，目标属于 `pi`，用概率比 `pi / mu` 完成换分布。
+它和 off-policy reinforcement learning 里的 **[[importance-sampling|importance sampling（重要性采样）]]** 是同一副数学骨架：数据来自 `mu`，目标属于 `pi`，用概率比 `pi / mu` 完成换分布。
 
 ---
 
@@ -149,5 +149,5 @@ DM、IPS、SNIPS、DR 不是四套孤立技巧，而是在模型偏差、采样�
 
 ## 延伸阅读
 
-- Dudík et al., 2011, *Doubly Robust Policy Evaluation and Learning*：重点看 DR 估计式如何把 reward model 的预测与 importance-weighted residual 拼在一起。
+- Dudík et al., 2011, *Doubly Robust Policy Evaluation and Learning*：重点看 DR 估计式如何把 [[rlhf|reward model]] 的预测与 importance-weighted residual 拼在一起。
 - 工程落地的第一步：直接审计一份工具调用日志，看它有没有记录每次候选动作的 `mu(a | x)`。没有 propensity，再漂亮的离线反事实分数从源头上就不可识别。

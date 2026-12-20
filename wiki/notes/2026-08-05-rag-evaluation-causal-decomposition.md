@@ -1,6 +1,6 @@
 # RAG 评测不是一个分数，而是一张故障定位图
 
-> 脉络：RAG / 检索 / Embedding + 模型评估 + 端到端闭环。锚定 Es et al., *RAGAS: Automated Evaluation of Retrieval Augmented Generation*（EACL 2024）与 Liu et al., *Lost in the Middle*（TACL 2023），承接 8 月 1 日“评委本身必须被评测”与昨日 Agent 的 `pass^k` 可靠性账。
+> 脉络：[[retrieval-augmented-generation|RAG]] / 检索 / [[text-embedding|Embedding]] + [[benchmark-evaluation|模型评估]] + 端到端闭环。锚定 Es et al., *[[rag-evaluation|RAGAS]]: Automated Evaluation of Retrieval Augmented Generation*（EACL 2024）与 Liu et al., *Lost in the Middle*（TACL 2023），承接 [[2026-08-01-llm-as-judge-systematic-bias|8 月 1 日“评委本身必须被评测”]]与[[2026-08-04-tau-bench-pass-k-agent-reliability|昨日 Agent]] 的 [[agent-reliability-pass-k|pass^k]] 可靠性账。
 
 一个 RAG 系统答错时，团队最常见的第一反应是直接动手改：换 embedding、调 prompt、或者升级底座模型。如果只盯着一个端到端准确率，这三个动作本质上都是在碰运气——**端到端准确率只是体温计，不是 CT**。它只能告诉你“系统病了”，不能告诉你病在**证据没取到、证据被噪声埋住、模型没用证据，还是评委判错了**。
 
@@ -72,9 +72,9 @@ RAGAS 提出自动化、无参考答案的评估框架时，真正改变的不�
 2. **Oracle answer（固定金标答案，只评检索证据）**
    - 检查 top-k 中是否存在支持金标答案的证据及其排名。这一环该用 evidence recall@k、MRR 或 nDCG，而不是让 LLM 看最终文风打分。
 3. **Distractor injection（逐步加入高相似但无关的段落）**
-   - 金标证据不变，只加几个“看起来很像”的干扰块，答案就翻转，说明问题不是召回不足，而是**噪声敏感性**。它直接检验 chunking、reranker 与生成器抗干扰能力的接口。
+   - 金标证据不变，只加几个“看起来很像”的干扰块，答案就翻转，说明问题不是召回不足，而是**噪声敏感性**。它直接检验 chunking、[[cross-encoder-reranking|reranker]] 与生成器抗干扰能力的接口。
 4. **Position sweep（把同一证据移到开头、中间、结尾）**
-   - *Lost in the Middle* 证明：“Performance can degrade significantly when changing the position of relevant information.” 相关信息位于长上下文开头或结尾时模型表现更好，放在中间时可能显著下降。
+   - *Lost in the Middle* 证明：“Performance can degrade significantly when changing the position of relevant information.” 相关信息位于[[long-context-extension|长上下文]]开头或结尾时模型表现更好，放在中间时可能显著下降。
 
 因此，普通 recall@k 只回答了“证据进没进候选集”，没回答“证据是否以模型能稳定利用的形式送达”。必须区分检索召回与 **effective recall（有效召回）**：
 
@@ -120,7 +120,7 @@ P(A | R,U)  = 0.95
 P(成功)     = 0.85 * 0.80 * 0.95 = 0.646
 ```
 
-串起来只有 64.6%。这和 Agent 的 `pass^k` 可靠性账是同一个数学骨架：**链条会乘法收缩**。
+串起来只有 64.6%。这和 [[agent-loop-taor|Agent]] 的 `pass^k` 可靠性账是同一个数学骨架：**链条会乘法收缩**。
 
 再比较两种优化投入：
 
@@ -131,7 +131,7 @@ P(成功)     = 0.85 * 0.80 * 0.95 = 0.646
 
 ### 反驳与边界：评委本身也是代理指标
 
-一个完全成立的反驳是：“这些中间指标往往也是 LLM judge 打的，拆得再细不还是代理指标？”
+一个完全成立的反驳是：“这些中间指标往往也是 [[llm-as-judge|LLM judge]] 打的，拆得再细不还是代理指标？”
 
 拆解解决的是**可诊断性**，不自动保证测量有效。对策不是退回单一总分，而是把评委也放进被评测对象（呼应 8 月 1 日的结论：指南针可以自动化，但指南针本身必须被评测）：
 

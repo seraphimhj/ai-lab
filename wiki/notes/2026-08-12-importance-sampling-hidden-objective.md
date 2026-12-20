@@ -1,6 +1,6 @@
 # 采样不是搬运数据：Importance Sampling 如何统一 DoReMi、难负例与离线评估
 
-> 脉络：统一数学框架 + 端到端闭环（数据 -> 采样 -> 目标函数 -> 评测 -> 线上分布）。把近期 DoReMi（领域配比）、难负例挖掘（对比学习采样）和 IPS（反事实离线评估）三块拼成同一张数学图谱。
+> 脉络：统一数学框架 + 端到端闭环（数据 -> 采样 -> 目标函数 -> 评测 -> 线上分布）。把近期 [[data-mixture-doremi|DoReMi]]（领域配比）、[[hard-negatives-mining|难负例]]挖掘（[[infonce-contrastive-learning|对比学习]]采样）和 [[importance-sampling|IPS]]（反事实离线评估）三块拼成同一张数学图谱。
 
 训练模型或做离线评测时，大家习惯直接求一个样本平均，却常常忘了一件最基本的事实：**你手里的数据来自分布 `q`，你真正关心的却是分布 `p`**。日志是旧策略采出来的，预训练语料按网页存量分布，难负例是检索器刻意挑出来的。不加修正的经验平均，只是在忠实地回答 `q` 的问题。
 
@@ -45,7 +45,7 @@ E_{x~p}[f(x)] = sum_x p(x) f(x) = sum_x q(x) [p(x) / q(x)] f(x) = E_{x~q}[ w(x) 
 
 ## 二、把 DoReMi、难负例、IPS 放进同一个框架
 
-三类看似分属预训练、检索和 Agent 评测的技术，本质上都在处理 `p` 与 `q` 的错位，但**意图截然不同**：
+三类看似分属预训练、检索和 [[agent-loop-taor|Agent]] 评测的技术，本质上都在处理 `p` 与 `q` 的错位，但**意图截然不同**：
 
 ### 1. DoReMi：不是恢复自然分布，而是设计目标分布
 
@@ -145,5 +145,5 @@ V(pi) = E_{x, a~pi}[ r(x, a) ] = E_{x, a~mu}[ (pi(a|x) / mu(a|x)) * r(x, a) ]
 
 ## 延伸阅读
 
-- Dudík et al., *Doubly Robust Policy Evaluation and Learning*：看 DR 估计式如何把奖励模型预测与 propensity 残差修正拼在一起互相兜底。
-- Schulman et al., *Proximal Policy Optimization Algorithms*（PPO）中 probability ratio 与 clipping 章节：观察同一个“概率比不能太极端”的约束，如何从离线评估迁移到策略优化稳定性。
+- Dudík et al., *Doubly Robust Policy Evaluation and Learning*：看 DR 估计式如何把[[rlhf|奖励模型]]预测与 propensity 残差修正拼在一起互相兜底。
+- Schulman et al., *Proximal Policy Optimization Algorithms*（[[ppo-clipping|PPO]]）中 probability ratio 与 clipping 章节：观察同一个“概率比不能太极端”的约束，如何从离线评估迁移到策略优化稳定性。

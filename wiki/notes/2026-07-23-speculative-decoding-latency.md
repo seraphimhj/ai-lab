@@ -1,10 +1,10 @@
 # 投机解码：用小模型猜，大模型一次并行验
 
-> 脉络：推理系统主线——接 07-14 的 KV cache「显存账」与 PagedAttention，今天算自回归生成的「延迟账」。来源：Leviathan et al., *Fast Inference from Transformers via Speculative Decoding*（arXiv:2211.17192）；Cai et al., *Medusa*（arXiv:2401.10774）。
+> 脉络：推理系统主线——接 [[2026-07-14-kv-cache-paged-attention|07-14]] 的 [[kv-cache-paged-attention|KV cache]]「显存账」与 PagedAttention，今天算自回归生成的「延迟账」。来源：Leviathan et al., *Fast Inference from Transformers via Speculative Decoding*（arXiv:2211.17192）；Cai et al., *Medusa*（arXiv:2401.10774）。
 
 哪怕上了 KV cache、换了顶配 GPU，大模型的逐字吐出速度依然慢得让人焦躁。监控一看，GPU 的显存带宽跑满了，算力利用率却趴在地板上。原因很直接：KV cache 只省掉了旧 token 的重算，没打破自回归的串行依赖——每吐一个新 token，都得把几十 GB 的权重从显存搬一遍。
 
-**投机解码（speculative decoding）的思路不是让大模型少干活，而是让一个便宜的 draft 模型先串行猜出 $k$ 个候选，再让大模型在一次前向里并行核验。** 它本质上是用更多总计算量（FLOPs）换更少的串行轮次，而收益上限完全卡在「候选被接受的概率 $\alpha$」上。
+**[[speculative-decoding|投机解码]]（speculative decoding）的思路不是让大模型少干活，而是让一个便宜的 draft 模型先串行猜出 $k$ 个候选，再让大模型在一次前向里并行核验。** 它本质上是用更多总计算量（FLOPs）换更少的串行轮次，而收益上限完全卡在「候选被接受的概率 $\alpha$」上。
 
 ```text
 普通解码：
@@ -82,7 +82,7 @@ accept(x) = min(1, p(x) / q(x))
 - 如果 $q(x) > p(x)$（小模型过度推销了 $x$），只按 $p(x)/q(x)$ 的比例接受；
 - 一旦被拒，不能直接从 $p$ 重采，而是从归一化后的残差分布 $\max(0, p - q)$ 里采样。
 
-这一增一减刚好把偏差抵消干净，最终吐出的 token **严格服从目标分布 $p$**（原论文强调 *"without any changes to the outputs"*）。经典投机解码是**无损推理调度算法**，不是量化那类有损压缩。如果工程实现改用“足够合理就收”的启发式规则，速度可能更快，但已经放弃了分布等价，评测时必须和无损方案分开算账。
+这一增一减刚好把偏差抵消干净，最终吐出的 token **严格服从目标分布 $p$**（原论文强调 *"without any changes to the outputs"*）。经典投机解码是**无损推理调度算法**，不是[[model-quantization|量化]]那类有损压缩。如果工程实现改用“足够合理就收”的启发式规则，速度可能更快，但已经放弃了分布等价，评测时必须和无损方案分开算账。
 
 ---
 

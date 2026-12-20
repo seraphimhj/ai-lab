@@ -1,6 +1,6 @@
 # PPO 的 clip 到底剪掉了什么？——旧策略数据、重要性比率与一笔有意为之的偏差
 
-> 脉络：承接 08-16（on-policy RL 的分布一致性）与 08-12（importance sampling）。把 PPO 最核心的 `clip` 从“防梯度爆炸技巧”还原成“旧策略数据的局部使用合同”，并厘清它与 08-13 KL 信任域的分工。
+> 脉络：承接 [[2026-08-16-dagger-to-rl-on-policy|08-16]]（on-policy RL 的分布一致性）与 [[2026-08-12-importance-sampling-hidden-objective|08-12]]（[[importance-sampling|importance sampling]]）。把 [[ppo-clipping|PPO]] 最核心的 `clip` 从“防梯度爆炸技巧”还原成“旧策略数据的局部使用合同”，并厘清它与 [[2026-08-13-kl-regularization-trust-region|08-13]] [[kl-divergence-regularization|KL 信任域]]的分工。
 
 刚接触 PPO 时，很多人会把 `clip(r_t, 1 - eps, 1 + eps)` 当成跟 gradient clipping 一样的“防梯度爆炸技巧”，或者以为它把新旧策略的概率比硬夹在了 `[0.8, 1.2]` 之间。其实训练代码里，概率比照样可以跑到 `1.8` 或 `0.3`；`clip` 既没有直接截断梯度，也没有禁止策略概率大幅变化。
 
@@ -40,7 +40,7 @@ g(theta) = E_{a ~ pi_theta(.|s)} [ grad log pi_theta(a|s) * A(s,a) ]
 3. 在同一批数据上做多个 minibatch、多个 epoch 的参数更新；
 4. 丢掉旧数据，用新策略重新采样。
 
-第一步更新前，`pi_theta = pi_old`，数据完全匹配；更新一次后，`pi_theta` 变了，数据还停在 `pi_old`；再跑几轮 epoch，两者越拉越远。这和 Teacher Forcing 的 exposure bias 是同一种病灶，只是发生在不同层：
+第一步更新前，`pi_theta = pi_old`，数据完全匹配；更新一次后，`pi_theta` 变了，数据还停在 `pi_old`；再跑几轮 epoch，两者越拉越远。这和 [[exposure-bias-dagger|Teacher Forcing]] 的 exposure bias 是同一种病灶，只是发生在不同层：
 
 - **Teacher Forcing**：训练条件历史来自专家，部署历史来自模型；
 - **PPO 数据复用**：训练样本来自旧策略 `pi_old`，目标期望属于新策略 `pi_theta`。
@@ -86,7 +86,7 @@ PPO 的 **clipped surrogate（截断替代目标）** 写作：
 L_CLIP(theta) = E_t[ min( r_t(theta) * A_t,  clip(r_t(theta), 1 - eps, 1 + eps) * A_t ) ]
 ```
 
-要看清它，必须按 advantage 正负拆成四格（设 `eps = 0.2`）：
+要看清它，必须按 [[gae-advantage-estimation|advantage]] 正负拆成四格（设 `eps = 0.2`）：
 
 - **情况 A（`A > 0, r = 1.1`）**：好动作概率适度上升。原项 `1.1A`，clip 项 `1.1A`，取 `min = 1.1A`——正常给奖励。
 - **情况 B（`A > 0, r = 1.8`）**：好动作概率升得太多。原项 `1.8A`，clip 项 `1.2A`，取 `min = 1.2A`——超过 `1.2` 后不再给额外收益（梯度归零），但并非把概率硬拉回去。
@@ -122,10 +122,10 @@ L_CLIP(theta) = E_t[ min( r_t(theta) * A_t,  clip(r_t(theta), 1 - eps, 1 + eps) 
 
 ## 五、两种围栏别混为一谈：对 `pi_old` 的 clip vs 对 `pi_ref` 的 KL
 
-RLHF 代码里常同时挂着两个“别走太远”，它们管的是完全不同的两个时间尺度：
+[[rlhf|RLHF]] 代码里常同时挂着两个“别走太远”，它们管的是完全不同的两个时间尺度：
 
 - **PPO ratio clip（相对短期快照 `pi_old`）**：`pi_old` 每轮 rollout 后刷新，防的是**旧数据被过度复用导致梯度估计失真**。
-- **KL penalty（相对长期锚 `pi_ref`）**：`pi_ref`（通常是 SFT 模型）长期冻结，防的是**策略为追逐 reward model 发生 reward hacking 或语言退化**。
+- **KL penalty（相对长期锚 `pi_ref`）**：`pi_ref`（通常是 [[instruction-tuning|SFT]] 模型）长期冻结，防的是**策略为追逐 reward model 发生 reward hacking 或语言退化**。
 
 ```text
 长期：pi_ref ----------------------------------------- 冻结

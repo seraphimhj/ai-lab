@@ -1,6 +1,6 @@
 # SPLADE 的 MLM head 到底怎么给一个词打分
 
-> 脉络：承接 [[2026-07-15-splade-learned-sparse-retrieval]] 的追问；不再停留在“SPLADE 把语义投回 30K 维词表”，而是逐层拆开一个词项的检索权重到底怎么从 MLM logit 算出来、梯度往哪流、线上怎么调试。
+> 脉络：承接 [[2026-07-15-splade-learned-sparse-retrieval]] 的追问；不再停留在“[[splade|SPLADE]] 把语义投回 30K 维词表”，而是逐层拆开一个词项的检索权重到底怎么从 MLM logit 算出来、梯度往哪流、线上怎么调试。
 > 参考：Formal et al., *SPLADE v2* (arXiv:2109.10086)；DistilSPLADE。
 
 很多人第一次看 SPLADE 时，容易把 MLM head 理解成“给输入的每个 token 打一个重要性分数”。这个理解是错的——如果只给输入 token 打分，那原文里根本没出现的词（query/document expansion）怎么可能拿到权重？
@@ -50,14 +50,14 @@ w_i = max_j log(1 + ReLU(s_ij))
 
 ## 二、logit 是怎么从 BERT 隐状态算出来的
 
-对输入位置 `j`，BERT 先输出上下文化隐藏状态 `h_j`，MLM head 做一层非线性变换后直接与词表矩阵做点积：
+对输入位置 `j`，[[bert|BERT]] 先输出上下文化隐藏状态 `h_j`，MLM head 做一层非线性变换后直接与词表矩阵做点积：
 
 ```text
 z_j  = LayerNorm(GELU(W * h_j + b))
 s_ij = e_i^T * z_j + b_i
 ```
 
-其中 `e_i` 是词表中第 `i` 个 WordPiece 的输出向量，通常通过 **weight tying（权重绑定）**与输入 token embedding 共享参数（读入一个词和预测一个词共用同一套词汇坐标）；`b_i` 是词项偏置；`s_ij` 是可正可负的未归一化 logit。
+其中 `e_i` 是词表中第 `i` 个 WordPiece 的输出向量，通常通过 **weight tying（权重绑定）**与输入 token [[text-embedding|embedding]] 共享参数（读入一个词和预测一个词共用同一套词汇坐标）；`b_i` 是词项偏置；`s_ij` 是可正可负的未归一化 logit。
 
 > **注意**：别把“复用 MLM head”理解成“前向时把每个位置依次替换成 `[MASK]` 再预测”。SPLADE 前向时直接拿正常序列的各位置隐状态 `h_j` 过 MLM head，借用的是预训练学到的词表投影层和语言先验，根本不需要构造 `[MASK]`。
 

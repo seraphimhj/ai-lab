@@ -1,10 +1,10 @@
 # Self-RAG 与 CRAG：把检索从静态管道改成可纠错的动作
 
-> 脉络：RAG / 检索主线 + Agent / 上下文工程主线——补齐从“怎么把候选排准”（SPLADE / ColBERT / MUVERA）到“何时检索、检索错了怎么办”的断层，并承接 07-20 的 Agent 误差复合。来源：Asai et al., *Self-RAG*（arXiv:2310.11511）；Yan et al., *Corrective Retrieval Augmented Generation (CRAG)*（arXiv:2401.15884）。
+> 脉络：[[retrieval-augmented-generation|RAG]] / 检索主线 + [[agent-loop-taor|Agent]] / [[context-engineering|上下文工程]]主线——补齐从“怎么把候选排准”（[[splade|SPLADE]] / [[colbert|ColBERT]] / [[muvera-fde|MUVERA]]）到“何时检索、检索错了怎么办”的断层，并承接 [[2026-07-20-react-agent-error-compounding|07-20]] 的 Agent 误差复合。来源：Asai et al., *Self-RAG*（arXiv:2310.11511）；Yan et al., *Corrective Retrieval Augmented Generation (CRAG)*（arXiv:2401.15884）。
 
 传统 RAG 最尴尬的翻车方式不是“没搜到”，而是“搜错了一篇高度相似的文档，然后模型拿着它自信满满地胡说”。检索错误不是普通噪声——一旦被拼进上下文，它立刻披上了“权威证据”的外衣，把模型原本的“不知道”升级成了“有理有据地答错”。
 
-**Self-RAG 和 CRAG 的核心变化，不只是多挂一个打分器，而是改写了控制流**：它们把“要不要检索、文档相不相关、答案有没有被证据撑住”变成显式判断，让检索从一次性的预处理管道，变成可以跳过、重做、降权和纠错的可控动作。
+**[[self-rag|Self-RAG]] 和 CRAG 的核心变化，不只是多挂一个打分器，而是改写了控制流**：它们把“要不要检索、文档相不相关、答案有没有被证据撑住”变成显式判断，让检索从一次性的预处理管道，变成可以跳过、重做、降权和纠错的可控动作。
 
 ```text
 传统 RAG：
@@ -57,7 +57,7 @@ Self-RAG 的做法是让模型在生成过程中交替输出 **reflection tokens
 
 > “SELF-RAG retrieves on demand and generates outputs through an iterative process of generating reflection tokens and task outputs.”
 
-注意别把 reflection token 理解成模型写给用户看的一段“我反思一下”。它是参与控制检索和解码的离散控制信号，把原本藏在工程代码里的 `if/else` 变成了模型可预测、可训练的控制变量（和 ReAct 同构，只是 ReAct 插入的是通用工具调用，Self-RAG 聚焦在 retrieval 与 evidence 上）：
+注意别把 reflection token 理解成模型写给用户看的一段“我反思一下”。它是参与控制检索和解码的离散控制信号，把原本藏在工程代码里的 `if/else` 变成了模型可预测、可训练的控制变量（和 [[react-agent|ReAct]] 同构，只是 ReAct 插入的是通用[[tool-use|工具调用]]，Self-RAG 聚焦在 retrieval 与 evidence 上）：
 
 ```text
 生成状态
@@ -109,7 +109,7 @@ CRAG 不让生成模型一个人扛下所有控制，而是在 retriever 和 gen
 - **Incorrect**（全员低置信）：直接丢弃这批内部结果，转去 Web 搜索等外部知识源补救。
 - **Ambiguous**（拿不准对错）：**拒绝武断（abstention）**，同时保留精炼后的内部知识和外部补检结果，走成本更高但更稳妥的双路策略。
 
-顺便分清 **reranker** 和 **CRAG evaluator** 的差别：
+顺便分清 **[[cross-encoder-reranking|reranker]]** 和 **CRAG evaluator** 的差别：
 
 ```text
 reranker:        在现有候选里重排——“这批里谁最好？”

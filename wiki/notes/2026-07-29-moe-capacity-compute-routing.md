@@ -1,10 +1,10 @@
 # MoE：把参数量和每-token 计算量解耦，一次路由要还的两笔账
 
-> 脉络：预训练与推理系统主线。承接 07-16 的 Chinchilla（参数量与数据量如何分算力），追问当总参数量不再等于每-token 激活参数量时，旧账本该怎么改写。参考：Switch Transformer (Fedus et al., 2021) 与 Mixtral of Experts (Jiang et al., 2024)。
+> 脉络：预训练与推理系统主线。承接 [[2026-07-16-chinchilla-scaling-laws|07-16]] 的 [[chinchilla|Chinchilla]]（参数量与数据量如何分算力），追问当总参数量不再等于每-token 激活参数量时，旧账本该怎么改写。参考：Switch Transformer (Fedus et al., 2021) 与 [[mixtral|Mixtral of Experts]] (Jiang et al., 2024)。
 
-在 Dense Transformer 里，想让模型多装点知识就得加参数，但参数一涨，每个 token 的前向 FLOPs 和显存开销会同步跟着涨——容量和算力被死死焊在一起。部署一个 100B 模型，哪怕只回答一句“今天星期几”，每个 token 也得把 100B 参数全算一遍。
+在 Dense [[transformer-architecture|Transformer]] 里，想让模型多装点知识就得加参数，但参数一涨，每个 token 的前向 FLOPs 和显存开销会同步跟着涨——容量和算力被死死焊在一起。部署一个 100B 模型，哪怕只回答一句“今天星期几”，每个 token 也得把 100B 参数全算一遍。
 
-**一句话结论**：MoE（Mixture of Experts）通过**稀疏激活**把“总知识容量”和“每-token 计算量”拆开，每个 token 只走少数几个专家；但这不是免费午餐，省下的算力要拿**训练时的负载均衡账**和**推理时的显存与跨卡通信账**去还。
+**一句话结论**：[[mixture-of-experts|MoE（Mixture of Experts）]]通过**稀疏激活**把“总知识容量”和“每-token 计算量”拆开，每个 token 只走少数几个专家；但这不是免费午餐，省下的算力要拿**训练时的负载均衡账**和**推理时的显存与跨卡通信账**去还。
 
 ```text
 Dense Transformer
@@ -48,7 +48,7 @@ y = sum over i in TopK(x) of g_i(x) * E_i(x)
 
 可以这样理解：**总参数量决定仓库里摆了多少货架，top-k 决定每个 token 实际逛几排货架。** 所谓 *sparsely activated*（稀疏激活），重点不是权重矩阵本身稀疏，而是一次前向只激活参数全集的一小部分。
 
-**一个常见误区**：MoE 解耦的只是“专家总容量”和“专家部分的每-token 计算”，并没有把整网成本都按比例缩小。假设一个模型有 64 个等大专家、每次激活 2 个，专家容量与专家激活计算之比确实是 `64 / 2 = 32`，但这绝不意味着端到端能加速 32 倍——attention、embedding、LM head 仍是共享的 dense 计算，router、token 重排和跨卡通信还会引入新开销。
+**一个常见误区**：MoE 解耦的只是“专家总容量”和“专家部分的每-token 计算”，并没有把整网成本都按比例缩小。假设一个模型有 64 个等大专家、每次激活 2 个，专家容量与专家激活计算之比确实是 `64 / 2 = 32`，但这绝不意味着端到端能加速 32 倍——attention、[[text-embedding|embedding]]、LM head 仍是共享的 dense 计算，router、token 重排和跨卡通信还会引入新开销。
 
 ---
 
@@ -127,9 +127,9 @@ expert_capacity ~= capacity_factor * tokens_in_batch / num_experts
 
 ### 4.1 不激活，不等于不用驻留
 
-每个 token 只算 top-k 个专家，不代表其余专家可以从显存里消失。低延迟 serving 时，你无法预知下一个 token 会路由到谁，所有专家权重都必须常驻在 GPU 或可高速访问的设备里。
+每个 token 只算 top-k 个专家，不代表其余专家可以从显存里消失。低延迟 [[llm-inference-serving|serving]] 时，你无法预知下一个 token 会路由到谁，所有专家权重都必须常驻在 GPU 或可高速访问的设备里。
 
-这就造就了 MoE 典型的反差组合：**每-token FLOPs 很低，总权重显存依然很高。** 以 Mixtral 8x7B 为例，总参数约 46.7B，每 token 激活约 12.9B。它不是“一个只占 12.9B 显存的小模型”，而是“需要扛住 46.7B 权重驻留、每个 token 只走其中一条路径的大容量模型”。量化能省显存字节数，但改变不了“全集必须待命”的事实。
+这就造就了 MoE 典型的反差组合：**每-token FLOPs 很低，总权重显存依然很高。** 以 Mixtral 8x7B 为例，总参数约 46.7B，每 token 激活约 12.9B。它不是“一个只占 12.9B 显存的小模型”，而是“需要扛住 46.7B 权重驻留、每个 token 只走其中一条路径的大容量模型”。[[model-quantization|量化]]能省显存字节数，但改变不了“全集必须待命”的事实。
 
 ### 4.2 Expert Parallelism 与 All-to-All 通信
 
@@ -148,7 +148,7 @@ GPU 3 tokens -> experts on GPU 0,1,2
 - **大 batch / 高并发**：每个专家能分到足够多 token，GEMM 矩阵乘吃得饱，通信延迟也能摊薄；
 - **小 batch / 低并发**：每个专家只分到零星几个 token，kernel 启动和通信开销摊不掉，理论 FLOPs 优势未必能兑现成低延迟。
 
-这和 07-28 的 continuous batching 刚好接上：对 MoE 来说，continuous batching 不仅能填满 GPU，还能扩大每轮可供分桶的 token 池，让各个专家的 batch 更饱满——当然，并发拉高也会同步推高显存和通信压力，仍需联合权衡。
+这和 [[2026-07-28-continuous-batching-throughput|07-28]] 的 [[continuous-batching|continuous batching]] 刚好接上：对 MoE 来说，continuous batching 不仅能填满 GPU，还能扩大每轮可供分桶的 token 池，让各个专家的 batch 更饱满——当然，并发拉高也会同步推高显存和通信压力，仍需联合权衡。
 
 ### 顺手看一个同构：MoE 和 RAG 是同一个形状
 
@@ -157,13 +157,13 @@ MoE：先路由到少数专家，再执行参数计算
 RAG：先检索少数文档，再执行上下文计算
 ```
 
-两者都是靠“先挑小子集”来撑大总容量，失败模式也完全一样：**路由错了，后面算得再准都白搭；路由太集中，热门节点拥堵；候选全集哪怕这次没用上，也照样要花存储和索引成本。** 区别在于 RAG 路由外部知识，MoE 路由内部参数。所以评测 router 也不能只盯端到端 loss，还得单独看选择质量、负载分布和失败切片。
+两者都是靠“先挑小子集”来撑大总容量，失败模式也完全一样：**路由错了，后面算得再准都白搭；路由太集中，热门节点拥堵；候选全集哪怕这次没用上，也照样要花存储和索引成本。** 区别在于 [[retrieval-augmented-generation|RAG]] 路由外部知识，MoE 路由内部参数。所以评测 router 也不能只盯端到端 loss，还得单独看选择质量、负载分布和失败切片。
 
 ---
 
 ## 5. MoE 如何改写 Chinchilla 的账本
 
-Dense scaling law（见 07-16）的直觉很干净：算力预算 `C` 近似正比于 `N * D`，核心是在参数量 `N` 和训练 token 数 `D` 之间分钱。
+Dense [[scaling-laws|scaling law]]（见 07-16）的直觉很干净：算力预算 `C` 近似正比于 `N * D`，核心是在参数量 `N` 和训练 token 数 `D` 之间分钱。
 
 到了 MoE，`N` 至少裂成了两个量：
 - `N_total`：总参数量，决定知识容量和权重显存/检查点大小；

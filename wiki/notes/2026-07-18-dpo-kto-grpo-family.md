@@ -1,11 +1,11 @@
 # RLHF 之后：DPO / KTO / GRPO 一张家谱
 
-> 脉络：后训练专题，承接「MLE → DPO」的统一数学框架；不把 DPO、KTO、GRPO 当成三个按年份互相替代的新算法，而是用“reward 从哪来、KL 锚在哪、数据何时产生”三根轴画清亲缘关系。
+> 脉络：后训练专题，承接「MLE → [[dpo|DPO]]」的统一数学框架；不把 DPO、[[kto|KTO]]、[[grpo|GRPO]] 当成三个按年份互相替代的新算法，而是用“reward 从哪来、KL 锚在哪、数据何时产生”三根轴画清亲缘关系。
 > 参考：DPO (Rafailov et al., 2023)、KTO (Ethayarajh et al., 2024)、DeepSeekMath / GRPO (Shao et al., 2024)。
 
 聊大模型后训练时，最常见的误区是把 DPO、KTO、GRPO 当成一条“新算法淘汰旧算法”的时间线，问“现在是不是都该换 GRPO 了？”。其实这三者解决的根本不是同一个维度的问题：DPO 和 KTO 改的是**怎么把离线人类反馈翻译成损失函数**，GRPO 改的是**在线 RL 里怎么省掉 critic 做优势估计**。
 
-**核心结论**：三者都没有真正抛弃经典 RLHF 的共同祖先——**在追逐奖励的同时，用参考策略 `pi_ref` 约束新策略不要漂得太远**。选型前先别看算法名字，先看你手里有什么数据接口、以及任务需不需要在线探索。
+**核心结论**：三者都没有真正抛弃经典 [[rlhf|RLHF]] 的共同祖先——**在追逐奖励的同时，用参考策略 `pi_ref` 约束新策略不要漂得太远**。选型前先别看算法名字，先看你手里有什么数据接口、以及任务需不需要在线探索。
 
 ```text
                  带 KL 正则的奖励最大化
@@ -24,7 +24,7 @@
 
 ## 一、共同祖先不是 PPO，而是“奖励减漂移”
 
-经典 RLHF 常被讲成“SFT → Reward Model → PPO”三步曲，让人误以为 PPO 就是本质。其实更稳的底层目标是：
+经典 RLHF 常被讲成“[[instruction-tuning|SFT]] → Reward Model → [[ppo-clipping|PPO]]”三步曲，让人误以为 PPO 就是本质。其实更稳的底层目标是：
 
 ```text
 maximize  E_{y ~ pi(.|x)} [ r(x, y) ] - beta * KL( pi(.|x) || pi_ref(.|x) )
@@ -49,7 +49,7 @@ L_DPO = -log sigmoid(beta * Delta)
 
 读这个式子有个关键细节：**不是单纯拉高 chosen、压低 rejected，而是先各自减掉 `pi_ref` 的对数概率，再比相对增幅**。如果 `y_w` 在参考模型里本来概率就极高，新策略必须给出超过这份先验的额外提升，才算真正学到了偏好。
 
-推导之所以干净，是因为带 KL 正则的最优策略与奖励满足闭式关系：
+推导之所以干净，是因为带 [[kl-divergence-regularization|KL 正则]]的最优策略与奖励满足闭式关系：
 
 ```text
 r(x, y) = beta * log[ pi(y|x) / pi_ref(y|x) ] + C(x)
@@ -73,7 +73,7 @@ r(x, y) = beta * log[ pi(y|x) / pi_ref(y|x) ] + C(x)
 
 借鉴前景理论（prospect theory）的损失厌恶，KTO 允许给“坏回答被强化”设比“好回答没学到”更高的惩罚权重。
 
-> **避坑**：KTO 不是“把 DPO 的 rejected 删掉”。失去同题配对后，比较基准从“同题对手”退化为“批次级参考点”——反馈采集便宜了，代价是信用分配变粗。
+> **避坑**：KTO 不是“把 DPO 的 rejected 删掉”。失去同题配对后，比较基准从“同题对手”退化为“批次级参考点”——反馈采集便宜了，代价是[[credit-assignment|信用分配]]变粗。
 
 ---
 
@@ -81,7 +81,7 @@ r(x, y) = beta * log[ pi(y|x) / pi_ref(y|x) ] + C(x)
 
 **GRPO（Group Relative Policy Optimization）**走的是另一条路：它保留了“在线采样 → 打分 → 策略更新”的完整 RL 闭环。
 
-对同一个 prompt `x`，GRPO 用当前策略在线采样 `G` 个候选输出，由规则验证器（如数学判题、代码单测）或 reward model 给出标量奖励 `r_1 ... r_G`，然后直接做组内标准化，算出每个样本的相对优势（advantage）：
+对同一个 prompt `x`，GRPO 用当前策略在线采样 `G` 个候选输出，由规则验证器（如数学判题、代码单测）或 reward model 给出标量奖励 `r_1 ... r_G`，然后直接做组内标准化，算出每个样本的相对优势（[[gae-advantage-estimation|advantage]]）：
 
 ```text
 A_i = ( r_i - mean(r_1 ... r_G) ) / ( std(r_1 ... r_G) + epsilon )
@@ -122,7 +122,7 @@ GRPO 跑得动，依赖三个条件同时成立：**组内有差异、奖励能�
 
 ## 延伸思考
 
-当 reward model、规则验证器或 LLM judge 本身也在随训练迭代更新时，冻结的 `pi_ref` 还是足够稳定的锚吗？如果奖励、策略和评测者三者都在同时漂移，只在策略与 `pi_ref` 之间加一道 KL，够不够锁住整个系统？
+当 reward model、规则验证器或 [[llm-as-judge|LLM judge]] 本身也在随训练迭代更新时，冻结的 `pi_ref` 还是足够稳定的锚吗？如果奖励、策略和评测者三者都在同时漂移，只在策略与 `pi_ref` 之间加一道 KL，够不够锁住整个系统？
 
 ---
 
